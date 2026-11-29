@@ -296,7 +296,11 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         settingsValuesForSuggestion: SettingsValuesForSuggestion,
         inputStyle: InputStyle, isCorrectionEnabled: Boolean, sequenceNumber: Int
     ): SuggestedWords {
-        val suggestionResults = mDictionaryFacilitator.getSuggestionResults(
+        // the built-in native code has no gesture decoder (calling it for a swipe crashes), so skip it when
+        // glide typing is only available through the neural decoder
+        val suggestionResults = if (helium314.keyboard.latin.utils.swipe.SwipeGesture.replacesNativeDecoder)
+            SuggestionResults(1, ngramContext, false)
+        else mDictionaryFacilitator.getSuggestionResults(
             wordComposer.composedDataSnapshot, ngramContext, keyboard,
             settingsValuesForSuggestion, SESSION_ID_GESTURE, inputStyle
         )

@@ -51,6 +51,9 @@ object SwipeGesture {
     // alphabetic form (e.g. "dont") -> word to show (e.g. "don't")
     @Volatile private var surfaces: Map<String, String> = emptyMap()
 
+    /** true if gesture typing is only possible through this decoder, i.e. there is no gesture library */
+    val replacesNativeDecoder: Boolean get() = flagSetByUs
+
     fun dir(context: Context) = File(context.filesDir, "swipe")
 
     private fun hasImportedFiles(context: Context): Boolean {
