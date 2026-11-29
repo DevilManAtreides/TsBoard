@@ -158,7 +158,7 @@ class EmojiSearchActivity : ComponentActivity() {
                             Log.d(TAG, "imeVisible: $imeVisible, firstSearchDone: $firstSearchDone, imeOpened: $imeOpened, " +
                                 "bottom: $bottom, keyboardState: ${KeyboardSwitcher.getInstance().keyboardSwitchState}")
                             if (imeOpened && !imeVisible) {
-                                Handler(this@EmojiSearchActivity.mainLooper).postDelayed(closer, 200)
+                                Handler(this@EmojiSearchActivity.mainLooper).postDelayed(closer, 600) // the keyboard can be slow to slide in
                             }
                             if (imeOpened && !isAlphaKeyboard()) {
                                 cancel()
@@ -287,8 +287,9 @@ class EmojiSearchActivity : ComponentActivity() {
 
     private fun init() {
         Log.d(TAG, "init start")
-        @Suppress("DEPRECATION")
-        screenHeight = windowManager.defaultDisplay.height
+        // defaultDisplay.height can be smaller than the real height (2190 instead of 2400 on some MIUI devices),
+        // which makes the keyboard count as "not visible" until it's almost fully shown, so the search closes itself
+        screenHeight = realScreenHeight()
         Log.d(TAG, "screenHeight: $screenHeight")
         hintLocales = LocaleList(DictionaryInfoUtils.getLocalesWithEmojiDicts(this).map { Locale(it.toLanguageTag()) })
         val keyboardWidth = ResourceUtils.getKeyboardWidth(this, Settings.getValues())
@@ -331,6 +332,10 @@ class EmojiSearchActivity : ComponentActivity() {
         KeyboardSwitcher.getInstance().resetKeyboardStateToAlphabet()
         Log.d(TAG, "init end")
     }
+
+    @Suppress("DEPRECATION")
+    private fun realScreenHeight() = if (android.os.Build.VERSION.SDK_INT >= 30) windowManager.maximumWindowMetrics.bounds.height()
+        else windowManager.defaultDisplay.height
 
     private fun isAlphaKeyboard() = KeyboardSwitcher.getInstance().keyboardSwitchState !in
         setOf(KeyboardSwitcher.KeyboardSwitchState.EMOJI, KeyboardSwitcher.KeyboardSwitchState.CLIPBOARD)
