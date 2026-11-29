@@ -201,6 +201,9 @@ object CodeEngine {
         return SuggestedWords(lastInfos, null, null, false, false, false, InputStyle.PREDICTION, SuggestedWords.NOT_A_SEQUENCE_NUMBER)
     }
 
+    /** true at a fresh, empty prompt: nothing typed yet (so a recent clipboard entry is worth offering first) */
+    fun isLineEmpty() = !unknown && line.isEmpty()
+
     fun owns(info: SuggestedWordInfo) = lastInfos.any { it === info }
 
     /** The keys to press for a picked suggestion: delete what is typed of the word, type the suggestion and a space. */

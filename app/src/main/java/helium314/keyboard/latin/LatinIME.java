@@ -1402,6 +1402,12 @@ public class LatinIME extends InputMethodService implements
     public void setNeutralSuggestionStrip() {
         final SettingsValues currentSettings = mSettings.getCurrent();
         if (currentSettings.mCodingMode) {
+            // at an empty prompt, a recent clipboard entry (e.g. a copied command) comes first
+            if (CodeEngine.INSTANCE.isLineEmpty() && tryShowClipboardSuggestion()) {
+                if (hasSuggestionStripView() && currentSettings.mAutoHideToolbar)
+                    mSuggestionStripView.setToolbarVisibility(false);
+                return;
+            }
             final SuggestedWords codeSuggestions = CodeEngine.INSTANCE.suggestions();
             if (!codeSuggestions.isEmpty()) {
                 setSuggestedWords(codeSuggestions);
