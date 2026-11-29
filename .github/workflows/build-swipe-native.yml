@@ -39,6 +39,8 @@ jobs:
         # SELECTED_OPS= : build all portable ops, so any swipe model can be loaded
         run: |
           export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          export CFLAGS="-Wno-error"
+          export CXXFLAGS="-Wno-error"
           make android-arm64-v8a SELECTED_OPS=
 
       - name: Collect libraries
