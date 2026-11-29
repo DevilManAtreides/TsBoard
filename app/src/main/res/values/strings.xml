@@ -1467,4 +1467,9 @@ New dictionary:
     <string name="neural_model_import">Choose files</string>
     <string name="neural_model_remove">Remove model</string>
     <string name="neural_model_help">Choose model.onnx and tokenizer.json together (select both in the file picker). Create them with tools/make-lm-model.py. Without a model the normal suggestions are used.</string>
+    <!-- neural swipe typing -->
+    <string name="swipe_neural">Neural swipe typing (FUTO Swipe)</string>
+    <string name="swipe_neural_summary">Use the FUTO Swipe model for glide typing instead of a gesture library. Needs the model files (below). Everything stays on the device.</string>
+    <string name="swipe_model">Swipe model</string>
+    <string name="swipe_model_help">Choose the encoder model (model_fp32.pte) and metadata.json together (select both in the file picker). They are published at huggingface.co/futo-org/swipe. Then turn on glide typing in the Gesture typing settings.</string>
 </resources>

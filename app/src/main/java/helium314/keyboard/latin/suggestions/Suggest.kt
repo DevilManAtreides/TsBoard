@@ -304,7 +304,10 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         // For transforming words that don't come from a dictionary, because it's our best bet
         val locale = mDictionaryFacilitator.mainLocale
         val capsMode = getCapsModeForGesture(wordComposer, keyboard)
-        val suggestionsContainer = ArrayList(suggestionResults)
+        // optional neural decoder (FUTO Swipe), falls back to the normal result
+        val neural = helium314.keyboard.latin.utils.swipe.SwipeGesture.suggest(
+            keyboard, locale, wordComposer.composedDataSnapshot.mInputPointers)
+        val suggestionsContainer = if (neural != null) ArrayList(neural) else ArrayList(suggestionResults)
         replaceSingleLetterFirstSuggestion(suggestionsContainer)
 
         val rejected: SuggestedWordInfo?
@@ -357,7 +360,7 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             getNextWordSuggestions(ngramContext, keyboard, inputStyle, settingsValuesForSuggestion), rejected
         )
         val suggestionsList = if (SuggestionStripView.DEBUG_SUGGESTIONS && suggestionsContainer.isNotEmpty()) {
-            getSuggestionsInfoListWithDebugInfo(suggestionResults.first().word, suggestionsContainer)
+            getSuggestionsInfoListWithDebugInfo(suggestionResults.firstOrNull()?.word ?: suggestionsContainer.first().word, suggestionsContainer)
         } else {
             suggestionsContainer
         }

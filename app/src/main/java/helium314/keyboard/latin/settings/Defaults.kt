@@ -167,6 +167,7 @@ object Defaults {
     const val PREF_GESTURE_TRAIL_FADEOUT_DURATION = 800
     const val PREF_SHOW_SETUP_WIZARD_ICON = true
     const val PREF_NEURAL_PREDICTION = false
+    const val PREF_SWIPE_NEURAL = false
     const val PREF_USE_CONTACTS = false
     const val PREF_USE_APPS = false
     const val PREF_CODING_MODE = false

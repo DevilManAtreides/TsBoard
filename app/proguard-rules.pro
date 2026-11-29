@@ -14,3 +14,6 @@
 -dontobfuscate
 
 -keep class ai.onnxruntime.** { *; }
+
+# swipe decoder: methods are called from native code
+-keep class org.futo.ml.inference.** { *; }
