@@ -90,8 +90,6 @@ fun TextCorrectionScreen(
         Settings.PREF_BIGRAM_PREDICTIONS,
         Settings.PREF_NEURAL_PREDICTION,
         if (prefs.getBoolean(Settings.PREF_NEURAL_PREDICTION, Defaults.PREF_NEURAL_PREDICTION)) Settings.PREF_NEURAL_MODEL else null,
-        Settings.PREF_SWIPE_NEURAL,
-        if (prefs.getBoolean(Settings.PREF_SWIPE_NEURAL, Defaults.PREF_SWIPE_NEURAL)) Settings.PREF_SWIPE_MODEL else null,
         Settings.PREF_SUGGEST_PUNCTUATION,
         if (prefs.getBoolean(Settings.PREF_SUGGEST_PUNCTUATION, Defaults.PREF_SUGGEST_PUNCTUATION))
             Settings.PREF_PUNCTUATION_SUGGESTIONS else null,
@@ -117,16 +115,6 @@ fun createCorrectionSettings(context: Context) = listOf(
         SwitchPreference(setting, Defaults.PREF_NEURAL_PREDICTION) {
             if (it) helium314.keyboard.latin.utils.neural.NeuralPredictor.prepare(context)
         }
-    },
-    Setting(context, Settings.PREF_SWIPE_NEURAL,
-        R.string.swipe_neural, R.string.swipe_neural_summary
-    ) { setting ->
-        SwitchPreference(setting, Defaults.PREF_SWIPE_NEURAL) {
-            if (it) helium314.keyboard.latin.utils.swipe.SwipeGesture.prepare(context)
-        }
-    },
-    Setting(context, Settings.PREF_SWIPE_MODEL, R.string.swipe_model) { setting ->
-        helium314.keyboard.settings.preferences.SwipeModelPref(setting)
     },
     Setting(context, Settings.PREF_NEURAL_MODEL, R.string.neural_model) { setting ->
         helium314.keyboard.settings.preferences.NeuralModelPref(setting)

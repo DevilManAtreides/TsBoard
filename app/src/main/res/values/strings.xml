@@ -1472,4 +1472,5 @@ New dictionary:
     <string name="swipe_neural_summary">Use the FUTO Swipe model for glide typing instead of a gesture library. Needs the model files (below). Everything stays on the device.</string>
     <string name="swipe_model">Swipe model</string>
     <string name="swipe_model_help">Choose the encoder model (model_fp32.pte) and metadata.json together (select both in the file picker). They are published at huggingface.co/futo-org/swipe. Then turn on glide typing in the Gesture typing settings.</string>
+    <string name="gesture_decoder_category">Gesture decoder</string>
 </resources>

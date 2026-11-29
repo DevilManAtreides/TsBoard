@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import helium314.keyboard.keyboard.KeyboardSwitcher
+import helium314.keyboard.latin.BuildConfig
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
@@ -19,7 +20,11 @@ import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.settings.Setting
 import helium314.keyboard.settings.SearchSettingsScreen
 import helium314.keyboard.settings.SettingsActivity
+import helium314.keyboard.latin.utils.swipe.SwipeGesture
+import helium314.keyboard.settings.SettingsWithoutKey
+import helium314.keyboard.settings.preferences.LoadGestureLibPreference
 import helium314.keyboard.settings.preferences.SliderPreference
+import helium314.keyboard.settings.preferences.SwipeModelPref
 import helium314.keyboard.settings.preferences.SwitchPreference
 import helium314.keyboard.latin.utils.Theme
 import helium314.keyboard.settings.initPreview
@@ -36,8 +41,13 @@ fun GestureTypingScreen(
         Log.v("irrelevant", "stupid way to trigger recomposition on preference change")
     val gestureFloatingPreviewEnabled = prefs.getBoolean(Settings.PREF_GESTURE_FLOATING_PREVIEW_TEXT, Defaults.PREF_GESTURE_FLOATING_PREVIEW_TEXT)
     val gestureEnabled = prefs.getBoolean(Settings.PREF_GESTURE_INPUT, Defaults.PREF_GESTURE_INPUT)
+    val neuralEnabled = prefs.getBoolean(Settings.PREF_SWIPE_NEURAL, Defaults.PREF_SWIPE_NEURAL)
     val items = listOf(
         Settings.PREF_GESTURE_INPUT,
+        R.string.gesture_decoder_category,
+        Settings.PREF_SWIPE_NEURAL,
+        if (neuralEnabled) Settings.PREF_SWIPE_MODEL else null,
+        if (BuildConfig.BUILD_TYPE != "nouserlib") SettingsWithoutKey.LOAD_GESTURE_LIB else null,
         if (gestureEnabled)
             Settings.PREF_GESTURE_PREVIEW_TRAIL else null,
         if (gestureEnabled)
@@ -60,6 +70,20 @@ fun GestureTypingScreen(
 }
 
 fun createGestureTypingSettings(context: Context) = listOf(
+    Setting(context, Settings.PREF_SWIPE_NEURAL,
+        R.string.swipe_neural, R.string.swipe_neural_summary
+    ) { setting ->
+        val ctx = LocalContext.current
+        SwitchPreference(setting, Defaults.PREF_SWIPE_NEURAL) {
+            if (it) SwipeGesture.prepare(ctx)
+        }
+    },
+    Setting(context, Settings.PREF_SWIPE_MODEL, R.string.swipe_model) { setting ->
+        SwipeModelPref(setting)
+    },
+    Setting(context, SettingsWithoutKey.LOAD_GESTURE_LIB, R.string.load_gesture_library, R.string.load_gesture_library_summary) {
+        LoadGestureLibPreference(it)
+    },
     Setting(context, Settings.PREF_GESTURE_INPUT, R.string.gesture_input, R.string.gesture_input_summary) {
         SwitchPreference(it, Defaults.PREF_GESTURE_INPUT)
     },

@@ -39,8 +39,6 @@ fun setToolbarButtonsActivatedStateOnPrefChange(buttonsGroup: ViewGroup, key: St
     // settings need to be updated when buttons change
     if (key != Settings.PREF_AUTO_CORRECTION
         && key != Settings.PREF_ALWAYS_INCOGNITO_MODE
-        && key != GestureDataGatheringSettings.PREF_BACKGROUND_GATHERING_ENABLED
-        && key != GestureDataGatheringSettings.PREF_BACKGROUND_DISABLED_BEFORE_TIME_MILLIS
         && key?.startsWith(Settings.PREF_ONE_HANDED_MODE_PREFIX) == false)
         return
 
@@ -56,7 +54,6 @@ private fun setToolbarButtonActivatedState(button: ImageButton) {
         ONE_HANDED -> Settings.getValues().mOneHandedModeEnabled
         SPLIT -> Settings.getValues().mIsSplitKeyboardEnabled
         AUTOCORRECT -> Settings.getValues().mAutoCorrectionEnabledPerUserSettings
-        BACKGROUND_GATHERING -> useBackgroundGathering
         else -> true
     }
 }
@@ -279,3 +276,8 @@ private fun repeatToolbarKey(view: View, onClick: (view: View) -> Unit) {
 }
 
 private var customToolbarKeyCodes: EnumMap<ToolbarKey, Pair<Int?, Int?>>? = null
+
+/** the toolbar key of the removed gesture data gathering is never shown */
+@Suppress("UNUSED_PARAMETER")
+fun String.filterBackgroundGatheringToolbarKeys(prefs: android.content.SharedPreferences) =
+    split(Separators.ENTRY).filter { ToolbarKey.BACKGROUND_GATHERING.name !in it }.joinToString(Separators.ENTRY)
