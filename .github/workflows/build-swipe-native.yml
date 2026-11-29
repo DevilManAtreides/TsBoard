@@ -1,0 +1,64 @@
+name: Build swipe native library
+
+# Builds FUTO's swipe-library (GPL-3.0-or-later) with ExecuTorch for arm64-v8a,
+# adds our trie functions, and commits the result to app/src/main/jniLibs.
+# Slow (30-60 min) and only needed once, or when tools/swipe changes.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Clone FUTO swipe-library
+        run: |
+          git clone https://gitlab.futo.org/keyboard/swipe-library.git "$RUNNER_TEMP/swipe-library"
+          cd "$RUNNER_TEMP/swipe-library"
+          git log -1 --format='swipe-library commit %H'
+          git submodule update --init --recursive --depth 1
+
+      - name: Add TsBoard trie functions
+        run: cat tools/swipe/tsboard_trie_jni.cpp >> "$RUNNER_TEMP/swipe-library/jni/swipe_jni.cpp"
+
+      - name: Show NDK
+        run: |
+          echo "NDK: $ANDROID_NDK_LATEST_HOME"
+          cat "$ANDROID_NDK_LATEST_HOME/source.properties" | head -3
+          cmake --version | head -1
+
+      - name: Build for arm64-v8a
+        working-directory: ${{ runner.temp }}/swipe-library
+        # SELECTED_OPS= : build all portable ops, so any swipe model can be loaded
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          make android-arm64-v8a SELECTED_OPS=
+
+      - name: Collect libraries
+        run: |
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          cp "$RUNNER_TEMP/swipe-library/build-android-arm64-v8a/libswipe_jni.so" app/src/main/jniLibs/arm64-v8a/
+          cp "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" app/src/main/jniLibs/arm64-v8a/
+          ls -l app/src/main/jniLibs/arm64-v8a
+
+      - name: Keep a copy as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: swipe-native-arm64
+          path: app/src/main/jniLibs/arm64-v8a/*.so
+
+      - name: Commit libraries
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add -f app/src/main/jniLibs
+          git commit -m "Add swipe native libraries (arm64-v8a)" || echo "nothing changed"
+          git pull --rebase origin main
+          git push origin HEAD:main
