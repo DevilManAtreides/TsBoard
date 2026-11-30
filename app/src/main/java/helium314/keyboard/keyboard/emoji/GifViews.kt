@@ -192,7 +192,7 @@ class GifPanelView(context: Context, panelHeight: Int, private val onPick: (GifC
         t.typeface = Typeface.DEFAULT_BOLD
         t.setTextColor(colors.get(ColorType.EMOJI_SEARCH_TEXT))
         t.setPadding((14 * d).toInt(), (6 * d).toInt(), (14 * d).toInt(), (6 * d).toInt())
-        t.background = GradientDrawable().apply { cornerRadius = 40 * d; setColor(colors.get(ColorType.EMOJI_SEARCH_BACKGROUND)) }
+        t.background = GradientDrawable().apply { cornerRadius = 40 * d; setColor(this@GifPanelView.colors.get(ColorType.EMOJI_SEARCH_BACKGROUND)) }
         val lp = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         lp.setMargins((4 * d).toInt(), 0, (4 * d).toInt(), 0)
         t.layoutParams = lp
@@ -267,7 +267,7 @@ class PanelSearchBar(context: Context, private val onBack: () -> Unit, private v
         field.orientation = HORIZONTAL
         field.gravity = Gravity.CENTER_VERTICAL
         field.setPadding((14 * d).toInt(), 0, (6 * d).toInt(), 0)
-        field.background = GradientDrawable().apply { cornerRadius = 40 * d; setColor(colors.get(ColorType.EMOJI_SEARCH_BACKGROUND)) }
+        field.background = GradientDrawable().apply { cornerRadius = 40 * d; setColor(this@PanelSearchBar.colors.get(ColorType.EMOJI_SEARCH_BACKGROUND)) }
 
         val icon = ImageView(context)
         icon.setImageResource(helium314.keyboard.latin.R.drawable.sym_keyboard_search_lxx)
