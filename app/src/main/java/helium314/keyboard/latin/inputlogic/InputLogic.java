@@ -213,6 +213,7 @@ public final class InputLogic {
      * Clean up the input logic after input is finished.
      */
     public void finishInput() {
+        stopPanelSearch();
         if (mWordComposer.isComposingWord()) {
             mConnection.finishComposingText();
             StatsUtils.onWordCommitUserTyped(mWordComposer.getTypedWord(), mWordComposer.isBatchMode());
@@ -237,6 +238,11 @@ public final class InputLogic {
         InputTransaction inputTransaction = new InputTransaction(settingsValues, event,
                 SystemClock.uptimeMillis(), mSpaceState,
                 getActualCapsMode(settingsValues, keyboardCapsMode));
+        if (mPanelSearchMode != 0) {
+            mPanelSearchQuery.append(rawText);
+            onPanelSearchChanged();
+            return inputTransaction;
+        }
         mConnection.beginBatchEdit();
         if (mWordComposer.isComposingWord()) {
             if (mWordComposer.isCursorFrontOrMiddleOfComposingWord()) {
@@ -278,6 +284,17 @@ public final class InputLogic {
     // interface
     public InputTransaction onPickSuggestionManually(SettingsValues settingsValues, SuggestedWordInfo suggestionInfo,
             CapsMode keyboardCapsMode, LatinIME.UIHandler handler) {
+        if (mPanelSearchMode == PANEL_SEARCH_EMOJI) {
+            final InputTransaction pickTransaction = new InputTransaction(settingsValues,
+                    Event.createSuggestionPickedEvent(suggestionInfo), SystemClock.uptimeMillis(),
+                    mSpaceState, keyboardCapsMode);
+            if (suggestionInfo.isEmoji()) {
+                mConnection.commitText(suggestionInfo.getWord(), 1);
+                if (!settingsValues.mIncognitoModeEnabled) RecentEmojis.add(suggestionInfo.getWord());
+                pickTransaction.setDidAffectContents();
+            }
+            return pickTransaction;
+        }
         if (isInlineEmojiSearchAction()) {
             deleteTextReplacedByEmoji();
         }
@@ -465,6 +482,10 @@ public final class InputLogic {
             CapsMode keyboardCapsMode, LatinIME.UIHandler handler) {
         mJustRevertedACommit = false;
 
+        if (mPanelSearchMode != 0) {
+            final InputTransaction searchTransaction = handlePanelSearchEvent(settingsValues, event, keyboardCapsMode);
+            if (searchTransaction != null) return searchTransaction;
+        }
 
         Event processedEvent = mWordComposer.processEvent(event);
         InputTransaction inputTransaction = new InputTransaction(settingsValues,
@@ -509,6 +530,7 @@ public final class InputLogic {
     }
 
     public void onStartBatchInput(SettingsValues settingsValues, KeyboardSwitcher keyboardSwitcher, LatinIME.UIHandler handler) {
+        if (mPanelSearchMode != 0) return; // gestures are not supported inside the emoji/GIF search field
         mInputLogicHandler.onStartBatchInput();
         handler.showGesturePreviewAndSetSuggestions(SuggestedWords.getEmptyBatchInstance(), false);
         handler.cancelUpdateSuggestionStrip();
@@ -585,10 +607,12 @@ public final class InputLogic {
      */
     private int mAutoCommitSequenceNumber = 1;
     public void onUpdateBatchInput(final InputPointers batchPointers) {
+        if (mPanelSearchMode != 0) return; // gestures are not supported inside the emoji/GIF search field
         mInputLogicHandler.onUpdateBatchInput(batchPointers, mAutoCommitSequenceNumber);
     }
 
     public void onEndBatchInput(final InputPointers batchPointers) {
+        if (mPanelSearchMode != 0) return; // gestures are not supported inside the emoji/GIF search field
         mInputLogicHandler.updateTailBatchInput(batchPointers, mAutoCommitSequenceNumber);
         ++mAutoCommitSequenceNumber;
     }
@@ -824,7 +848,8 @@ public final class InputLogic {
                 break;
             case KeyCode.EMOJI_SEARCH:
                 commitTyped(sv, LastComposedWord.NOT_A_SEPARATOR);
-                mLatinIME.launchEmojiSearch();
+                if (!startPanelSearch(PANEL_SEARCH_EMOJI))
+                    mLatinIME.launchEmojiSearch(); // fallback: separate search window
                 break;
             case KeyCode.SEND_INTENT_ONE, KeyCode.SEND_INTENT_TWO, KeyCode.SEND_INTENT_THREE:
                 IntentUtils.handleSendIntentKey(mLatinIME, event.getKeyCode());
@@ -1742,6 +1767,7 @@ public final class InputLogic {
      * @param settingsValues the current values of the settings.
      */
     public void restartSuggestionsOnWordTouchedByCursor(SettingsValues settingsValues) {
+        if (mPanelSearchMode != 0) return; // search field has its own results
         // HACK: We may want to special-case some apps that exhibit bad behavior in case of
         // recorrection. This is a temporary, stopgap measure that will be removed later.
         // TODO: remove this.
@@ -2469,6 +2495,14 @@ public final class InputLogic {
             callback.onGetSuggestedWords(SuggestedWords.getEmptyInstance());
             return;
         }
+        if (mPanelSearchMode == PANEL_SEARCH_EMOJI) {
+            callback.onGetSuggestedWords(panelEmojiResults(sequenceNumber));
+            return;
+        }
+        if (mPanelSearchMode == PANEL_SEARCH_GIF) {
+            callback.onGetSuggestedWords(SuggestedWords.getEmptyInstance());
+            return;
+        }
         if (inputStyle != InputStyle.UPDATE_BATCH && inputStyle != InputStyle.TAIL_BATCH
                         && isInlineEmojiSearchAction()) {
             searchForEmojiInline(sequenceNumber, callback);
@@ -2612,6 +2646,140 @@ public final class InputLogic {
         if (AppWorkarounds.INSTANCE.doesntCareAboutKeycodePaste(packageName) || Build.VERSION.SDK_INT < Build.VERSION_CODES.N)
             sendDownUpKeyEventWithMetaState(KeyEvent.KEYCODE_V, KeyEvent.META_CTRL_ON);
         else sendDownUpKeyEvent(KeyEvent.KEYCODE_PASTE);
+    }
+
+    // ---- Gboard style search field of the emoji panel (emoji and GIF search) ----
+
+    public static final int PANEL_SEARCH_EMOJI = 1;
+    public static final int PANEL_SEARCH_GIF = 2;
+    private int mPanelSearchMode = 0;
+    private final StringBuilder mPanelSearchQuery = new StringBuilder();
+    private SingleDictionaryFacilitator mPanelEmojiDictionary;
+
+    public boolean isPanelSearchActive() {
+        return mPanelSearchMode != 0;
+    }
+
+    /** Starts searching in the keyboard's own search field. Returns false if not possible (caller can fall back). */
+    public boolean startPanelSearch(final int mode) {
+        final SettingsValues sv = Settings.getValues();
+        if (mPanelSearchMode != 0 || sv.mCodingMode || mLatinIME.isEmojiSearch()) return false;
+        if (mode == PANEL_SEARCH_EMOJI) {
+            if (!mLatinIME.hasSuggestionStripView()) return false;
+            mPanelEmojiDictionary = EmojiSearchActivity.createEmojiDictFacilitatorForCurrentSettings(mLatinIME);
+            if (mPanelEmojiDictionary == null) return false;
+        }
+        commitTyped(sv, LastComposedWord.NOT_A_SEPARATOR);
+        mPanelSearchMode = mode;
+        mPanelSearchQuery.setLength(0);
+        final KeyboardSwitcher switcher = KeyboardSwitcher.getInstance();
+        switcher.resetKeyboardStateToAlphabet();
+        switcher.showPanelSearch(mode);
+        onPanelSearchChanged();
+        return true;
+    }
+
+    public void stopPanelSearch() {
+        if (mPanelSearchMode == 0) return;
+        mPanelSearchMode = 0;
+        mPanelSearchQuery.setLength(0);
+        if (mPanelEmojiDictionary != null) {
+            mPanelEmojiDictionary.closeDictionaries();
+            mPanelEmojiDictionary = null;
+        }
+        KeyboardSwitcher.getInstance().hidePanelSearch();
+        mSuggestionStripViewAccessor.setNeutralSuggestionStrip();
+    }
+
+    public void clearPanelSearch() {
+        if (mPanelSearchMode == 0) return;
+        mPanelSearchQuery.setLength(0);
+        onPanelSearchChanged();
+    }
+
+    private void onPanelSearchChanged() {
+        final String query = mPanelSearchQuery.toString();
+        KeyboardSwitcher.getInstance().setPanelSearchQuery(query);
+        if (mPanelSearchMode == PANEL_SEARCH_EMOJI)
+            mSuggestionStripViewAccessor.setSuggestions(panelEmojiResults(SuggestedWords.NOT_A_SEQUENCE_NUMBER));
+    }
+
+    private InputTransaction handlePanelSearchEvent(final SettingsValues sv, final Event event, final CapsMode keyboardCapsMode) {
+        final int keyCode = event.getKeyCode();
+        final InputTransaction transaction = new InputTransaction(sv, event, SystemClock.uptimeMillis(),
+                mSpaceState, getActualCapsMode(sv, keyboardCapsMode));
+        if (event.isFunctionalKeyEvent()) {
+            switch (keyCode) {
+                case KeyCode.DELETE -> {
+                    final int len = mPanelSearchQuery.length();
+                    if (len > 0) mPanelSearchQuery.setLength(len - Character.charCount(mPanelSearchQuery.codePointBefore(len)));
+                    onPanelSearchChanged();
+                    return transaction;
+                }
+                case KeyCode.DELETE_WORD -> {
+                    int len = mPanelSearchQuery.length();
+                    while (len > 0 && Character.isWhitespace(mPanelSearchQuery.charAt(len - 1))) len--;
+                    while (len > 0 && !Character.isWhitespace(mPanelSearchQuery.charAt(len - 1))) len--;
+                    mPanelSearchQuery.setLength(len);
+                    onPanelSearchChanged();
+                    return transaction;
+                }
+                case KeyCode.SHIFT, KeyCode.CAPS_LOCK, KeyCode.ALPHA, KeyCode.SYMBOL, KeyCode.SYMBOL_ALPHA, KeyCode.SHIFT_ENTER -> {
+                    return null; // pure keyboard switching, handled as usual
+                }
+                default -> {
+                    stopPanelSearch(); // any other function key (emoji, clipboard, settings, ...) leaves the search
+                    return null;
+                }
+            }
+        }
+        final int codePoint = event.getCodePoint();
+        if (codePoint == '\n') {
+            if (mPanelSearchMode == PANEL_SEARCH_GIF) {
+                KeyboardSwitcher.getInstance().searchGifsNow(mPanelSearchQuery.toString());
+            } else {
+                final SuggestedWords words = panelEmojiResults(SuggestedWords.NOT_A_SEQUENCE_NUMBER);
+                if (words.size() > 1) {
+                    final SuggestedWordInfo first = words.getInfo(1);
+                    if (first.isEmoji()) {
+                        mConnection.commitText(first.getWord(), 1);
+                        if (!sv.mIncognitoModeEnabled) RecentEmojis.add(first.getWord());
+                        transaction.setDidAffectContents();
+                    }
+                }
+            }
+            return transaction;
+        }
+        if (codePoint >= 0 && !Character.isISOControl(codePoint)) {
+            mPanelSearchQuery.appendCodePoint(codePoint);
+            onPanelSearchChanged();
+            transaction.requireShiftUpdate(InputTransaction.SHIFT_UPDATE_NOW);
+        }
+        return transaction;
+    }
+
+    private SuggestedWords panelEmojiResults(final int sequenceNumber) {
+        final String input = mPanelSearchQuery.toString().trim();
+        final var list = new ArrayList<SuggestedWordInfo>();
+        final var typed = new SuggestedWordInfo(input, "", SuggestedWordInfo.MAX_SCORE, SuggestedWordInfo.KIND_TYPED,
+                Dictionary.DICTIONARY_USER_TYPED, SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE, null);
+        list.add(typed);
+        if (input.isEmpty()) {
+            // nothing typed yet: offer recently used emojis
+            int count = 0;
+            for (final String emoji : RecentEmojis.get()) {
+                list.add(new SuggestedWordInfo(emoji, "", SuggestedWordInfo.MAX_SCORE - count, SuggestedWordInfo.KIND_TYPED,
+                        Dictionary.DICTIONARY_USER_TYPED, SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE, null));
+                if (++count >= 20) break;
+            }
+        } else if (mPanelEmojiDictionary != null) {
+            final var suggestions = mPanelEmojiDictionary.getSuggestions(StringUtilsKt.splitOnWhitespace(input));
+            for (final var suggestion : suggestions) {
+                if (suggestion.isEmoji()) list.add(Suggest.useDefaultEmojiSkinTone(suggestion));
+            }
+        }
+        if (list.size() == 1) return SuggestedWords.getEmptyInstance();
+        return new SuggestedWords(list, null, typed, false, false, false, InputStyle.TYPING, sequenceNumber);
     }
 
     private void enterInlineEmojiSearchIfNeeded(int codePoint, SettingsValues settingsValues) {

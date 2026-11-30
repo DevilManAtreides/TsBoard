@@ -1257,6 +1257,21 @@ public class LatinIME extends InputMethodService implements
         if (codingMode) setSuggestions(CodeEngine.INSTANCE.suggestions());
     }
 
+    // ---- emoji / GIF search field (see InputLogic) ----
+    public boolean startPanelSearch(final int mode) { return mInputLogic.startPanelSearch(mode); }
+    public void stopPanelSearch() { mInputLogic.stopPanelSearch(); }
+    public void clearPanelSearch() { mInputLogic.clearPanelSearch(); }
+    public boolean isPanelSearchActive() { return mInputLogic.isPanelSearchActive(); }
+
+    public void commitContentUri(final androidx.core.view.inputmethod.InputContentInfoCompat info) {
+        final EditorInfo editorInfo = getCurrentInputEditorInfo();
+        if (editorInfo != null) mInputLogic.mConnection.commitContent(info, editorInfo);
+    }
+
+    public void commitPlainText(final String text) {
+        mInputLogic.mConnection.commitText(text, 1);
+    }
+
     public void onTextInput(@Nullable String rawText) {
         if (rawText == null) return;
         if (mSettings.getCurrent().mCodingMode) CodeEngine.INSTANCE.onText(rawText);

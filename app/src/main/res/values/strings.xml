@@ -1473,4 +1473,6 @@ New dictionary:
     <string name="swipe_model">Swipe model</string>
     <string name="swipe_model_help">Choose the encoder model (model_fp32.pte) and metadata.json together (select both in the file picker). They are published at huggingface.co/futo-org/swipe. Then turn on glide typing in the Gesture typing settings.</string>
     <string name="gesture_decoder_category">Gesture decoder</string>
+    <string name="gif_api_key">GIF API key (Klipy)</string>
+    <string name="gif_api_key_summary">Free key from partner.klipy.com. Needed for GIF search in the emoji panel.</string>
 </resources>

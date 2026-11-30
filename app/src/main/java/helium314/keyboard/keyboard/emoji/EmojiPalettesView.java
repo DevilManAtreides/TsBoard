@@ -18,7 +18,12 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
 import android.widget.ImageView;
+import android.widget.TextView;
+import helium314.keyboard.latin.inputlogic.InputLogic;
 import android.widget.LinearLayout;
 
 import androidx.annotation.NonNull;
@@ -197,6 +202,10 @@ public final class EmojiPalettesView extends LinearLayout
     private KeyboardActionListener mKeyboardActionListener = KeyboardActionListener.EMPTY_LISTENER;
     private final EmojiCategory mEmojiCategory;
     private ViewPager2 mPager;
+    private GifPanelView mGifPanel;
+    private TextView mGifTab;
+    private TextView mSearchPillText;
+    private static boolean sGifShown = false;
 
     public EmojiPalettesView(final Context context, final AttributeSet attrs) {
         this(context, attrs, R.attr.emojiPalettesViewStyle);
@@ -253,12 +262,88 @@ public final class EmojiPalettesView extends LinearLayout
         }
     }
 
+    private void addSearchPill(LinearLayout host) {
+        final float d = getResources().getDisplayMetrics().density;
+        final LinearLayout pill = new LinearLayout(getContext());
+        pill.setOrientation(LinearLayout.HORIZONTAL);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setPadding((int) (12 * d), 0, (int) (8 * d), 0);
+        final GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(40 * d);
+        bg.setColor(mColors.get(ColorType.EMOJI_SEARCH_BACKGROUND));
+        pill.setBackground(bg);
+        final ImageView icon = new ImageView(getContext());
+        icon.setImageResource(R.drawable.sym_keyboard_search_lxx);
+        mColors.setColor(icon, ColorType.EMOJI_CATEGORY);
+        pill.addView(icon, new LinearLayout.LayoutParams((int) (18 * d), (int) (18 * d)));
+        mSearchPillText = new TextView(getContext());
+        mSearchPillText.setText("Search");
+        mSearchPillText.setTextSize(15);
+        mSearchPillText.setMaxLines(1);
+        mSearchPillText.setTextColor(mColors.get(ColorType.EMOJI_CATEGORY));
+        mSearchPillText.setPadding((int) (8 * d), 0, 0, 0);
+        pill.addView(mSearchPillText, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 2.4f);
+        lp.setMargins((int) (4 * d), (int) (5 * d), (int) (6 * d), (int) (5 * d));
+        host.addView(pill, lp);
+        pill.setOnClickListener(v -> {
+            AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, this, HapticEvent.KEY_PRESS);
+            final boolean started = KeyboardSwitcher.getInstance().startPanelSearch(
+                    sGifShown ? InputLogic.PANEL_SEARCH_GIF : InputLogic.PANEL_SEARCH_EMOJI);
+            if (!started && !sGifShown) // no emoji dictionary / no strip: old search window
+                mKeyboardActionListener.onCodeInput(KeyCode.EMOJI_SEARCH, NOT_A_COORDINATE, NOT_A_COORDINATE, false);
+        });
+    }
+
+    private void addGifTab(LinearLayout host) {
+        mGifTab = new TextView(getContext());
+        mGifTab.setText("GIF");
+        mGifTab.setTextSize(14);
+        mGifTab.setTypeface(Typeface.DEFAULT_BOLD);
+        mGifTab.setGravity(Gravity.CENTER);
+        mGifTab.setTextColor(mColors.get(ColorType.EMOJI_CATEGORY));
+        host.addView(mGifTab, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.3f));
+        mGifTab.setOnClickListener(v -> {
+            AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, this, HapticEvent.KEY_PRESS);
+            showGifPanel(true);
+        });
+    }
+
+    private void showGifPanel(final boolean show) {
+        if (mPager == null) return;
+        sGifShown = show;
+        if (show && mGifPanel == null) {
+            final int height = mPager.getLayoutParams().height > 0 ? mPager.getLayoutParams().height
+                    : (int) (190 * getResources().getDisplayMetrics().density);
+            mGifPanel = new GifPanelView(getContext(), height, gif -> {
+                KeyboardSwitcher.getInstance().sendGif(gif);
+                return kotlin.Unit.INSTANCE;
+            });
+            addView(mGifPanel, indexOfChild(mPager) + 1);
+        }
+        mPager.setVisibility(show ? View.GONE : View.VISIBLE);
+        mEmojiCategoryPageIndicatorView.setVisibility(show ? View.GONE : View.VISIBLE);
+        if (mGifPanel != null) {
+            mGifPanel.setVisibility(show ? View.VISIBLE : View.GONE);
+            if (show) mGifPanel.ensureLoaded();
+        }
+        if (mSearchPillText != null) mSearchPillText.setText(show ? "Search GIFs" : "Search");
+        if (mGifTab != null) mGifTab.setTextColor(mColors.get(show ? ColorType.EMOJI_CATEGORY_SELECTED : ColorType.EMOJI_CATEGORY));
+        if (Settings.getValues().isSecondaryStripVisible() && mTabStrip != null) {
+            final View current = mTabStrip.findViewWithTag(mEmojiCategory.getCurrentCategory());
+            if (current instanceof ImageView)
+                mColors.setColor((ImageView) current, show ? ColorType.EMOJI_CATEGORY : ColorType.EMOJI_CATEGORY_SELECTED);
+        }
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     public void initialize() { // needs to be delayed for access to EmojiTabStrip, which is not a child of this view
         if (initialized) return;
         mEmojiCategory.initialize();
         mTabStrip = (LinearLayout) KeyboardSwitcher.getInstance().getEmojiTabStrip();
         if (Settings.getValues().isSecondaryStripVisible()) {
+            addSearchPill(mTabStrip);
+            addGifTab(mTabStrip);
             for (EmojiCategory.CategoryProperties properties : mEmojiCategory.getShownCategories()) {
                 addTab(mTabStrip, properties.getCategory());
             }
@@ -284,6 +369,7 @@ public final class EmojiPalettesView extends LinearLayout
         final Object tag = v.getTag();
         if (tag instanceof EmojiCategory.Category category) {
             AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, this, HapticEvent.KEY_PRESS);
+            if (sGifShown) showGifPanel(false);
             if (category != mEmojiCategory.getCurrentCategory()) {
                 setCurrentCategory(category, false);
                 updateEmojiCategoryPageIdView();
@@ -367,6 +453,7 @@ public final class EmojiPalettesView extends LinearLayout
         mEmojiCategory.reloadRecents(); // in case recents changed from outside emoji keyboards
         setupSidePadding();
         initDictionaryFacilitator();
+        showGifPanel(sGifShown && mGifTab != null);
     }
 
     private void addRecentKey(Key key) {
