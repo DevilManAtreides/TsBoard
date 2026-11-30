@@ -28,13 +28,10 @@ import helium314.keyboard.keyboard.KeyboardLayoutSet.Companion.KeyboardLayoutSet
 import helium314.keyboard.keyboard.KeyboardTheme.Companion.getKeyboardTheme
 import helium314.keyboard.keyboard.clipboard.ClipboardHistoryView
 import helium314.keyboard.keyboard.emoji.EmojiPalettesView
-import helium314.keyboard.keyboard.emoji.GifClient
-import helium314.keyboard.keyboard.emoji.GifResultsRow
-import helium314.keyboard.keyboard.emoji.GifSender
+import helium314.keyboard.keyboard.emoji.EmojiResultsView
 import helium314.keyboard.keyboard.emoji.PanelSearchBar
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
 import helium314.keyboard.latin.common.Constants
-import helium314.keyboard.latin.inputlogic.InputLogic
 import helium314.keyboard.keyboard.internal.KeyboardState
 import helium314.keyboard.keyboard.internal.LayoutDirective
 import helium314.keyboard.keyboard.internal.ShiftMode
@@ -232,7 +229,7 @@ class KeyboardSwitcher private constructor() {
         }
         val stripContainer = inputView.stripContainer
         val stripHeight = if (stripContainer.isShown) stripContainer.height else 0
-        val searchExtra = (panelSearchBar?.takeIf { it.isShown }?.height ?: 0) + (gifResultsRow?.takeIf { it.isShown }?.height ?: 0)
+        val searchExtra = (panelSearchBar?.takeIf { it.isShown }?.height ?: 0) + (emojiResultsView?.takeIf { it.isShown }?.height ?: 0)
         var visibleTopY = inputHeight - (if (visibleKeyboardView.isShown) visibleKeyboardView.height else 0) - stripHeight - searchExtra
         if (Settings.getValues().mIsFloatingKeyboard)
             visibleTopY = themeContext.resources.displayMetrics.heightPixels
@@ -326,70 +323,61 @@ class KeyboardSwitcher private constructor() {
         clipboardHistory?.stopClipboardHistory()
     }
 
-    // ---- Gboard style search field for emoji / GIF search ----
+    // ---- Gboard style search field for emoji search ----
     private var panelSearchBar: PanelSearchBar? = null
-    private var gifResultsRow: GifResultsRow? = null
-    private var panelSearchMode = 0
+    private var emojiResultsView: EmojiResultsView? = null
 
     private fun ensurePanelSearchViews(): Boolean {
         val frame = inputView?.keyboardFrame as? android.view.ViewGroup ?: return false
-        if (panelSearchBar?.parent === frame && gifResultsRow?.parent === frame) return true
+        if (panelSearchBar?.parent === frame && emojiResultsView?.parent === frame) return true
         (panelSearchBar?.parent as? android.view.ViewGroup)?.removeView(panelSearchBar)
-        (gifResultsRow?.parent as? android.view.ViewGroup)?.removeView(gifResultsRow)
-        val rowHeight = (112 * themeContext.resources.displayMetrics.density).toInt()
+        (emojiResultsView?.parent as? android.view.ViewGroup)?.removeView(emojiResultsView)
         val bar = PanelSearchBar(themeContext, { latinIME.stopPanelSearch(); returnToEmojiPanel() }, { latinIME.clearPanelSearch() })
-        val row = GifResultsRow(themeContext, rowHeight) { sendGif(it) }
+        val results = EmojiResultsView(themeContext) { latinIME.commitPanelEmoji(it) }
         bar.visibility = View.GONE
-        row.visibility = View.GONE
+        results.visibility = View.GONE
         frame.addView(bar, 0)
-        frame.addView(row, 1)
+        frame.addView(results, 1)
         panelSearchBar = bar
-        gifResultsRow = row
+        emojiResultsView = results
         return true
     }
 
     private fun returnToEmojiPanel() =
         latinIME.mKeyboardActionListener.onCodeInput(KeyCode.EMOJI, Constants.NOT_A_COORDINATE, Constants.NOT_A_COORDINATE, false)
 
-    fun showPanelSearch(mode: Int) {
+    fun showPanelSearch() {
         val iv = inputView ?: return
         if (!ensurePanelSearchViews()) return
-        panelSearchMode = mode
-        val bar = panelSearchBar ?: return
-        bar.setHint(if (mode == InputLogic.PANEL_SEARCH_GIF) "Search GIFs" else "Search emoji")
-        bar.setQuery("")
-        bar.isVisible = true
+        panelSearchBar?.setHint("Search emoji")
+        panelSearchBar?.setQuery("")
+        panelSearchBar?.isVisible = true
+        emojiResultsView?.collapse()
+        emojiResultsView?.isVisible = true
         iv.emojiTabStrip.isGone = true
         iv.clipboardStripScrollView.isGone = true
-        if (mode == InputLogic.PANEL_SEARCH_GIF) {
-            iv.stripContainer.isGone = true
-            gifResultsRow?.isVisible = true
-        } else {
-            gifResultsRow?.isGone = true
-            iv.stripContainer.isVisible = true
-            iv.suggestionStripView.isVisible = true
-        }
+        iv.stripContainer.isGone = true // results are shown in our own grid
     }
 
     fun hidePanelSearch() {
         val iv = inputView ?: return
-        panelSearchMode = 0
         panelSearchBar?.isGone = true
-        gifResultsRow?.isGone = true
+        emojiResultsView?.isGone = true
         iv.stripContainer.isVisible = latinIME.hasSuggestionStripView()
         iv.suggestionStripView.isVisible = latinIME.hasSuggestionStripView()
     }
 
     fun setPanelSearchQuery(query: String) {
         panelSearchBar?.setQuery(query)
-        if (panelSearchMode == InputLogic.PANEL_SEARCH_GIF) gifResultsRow?.search(query)
     }
 
-    fun searchGifsNow(query: String) { gifResultsRow?.searchNow(query) }
+    fun setPanelSearchResults(emojis: List<String>, query: String) {
+        emojiResultsView?.setResults(emojis, query)
+    }
 
-    fun sendGif(gif: GifClient.Gif) = GifSender.send(latinIME, gif)
+    fun startPanelSearch(): Boolean = latinIME.startPanelSearch()
 
-    fun startPanelSearch(mode: Int): Boolean = latinIME.startPanelSearch(mode)
+    fun sendLocalGif(gif: helium314.keyboard.keyboard.emoji.LocalGif) = helium314.keyboard.keyboard.emoji.GifFolders.send(latinIME, gif)
 
     fun onToggleKeyboard(toggleState: KeyboardSwitchState) {
         val currentState = keyboardSwitchState

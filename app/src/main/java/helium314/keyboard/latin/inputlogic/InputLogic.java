@@ -75,6 +75,7 @@ import helium314.keyboard.latin.utils.TextPlacement;
 import helium314.keyboard.latin.utils.TimestampKt;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.TreeSet;
@@ -284,17 +285,6 @@ public final class InputLogic {
     // interface
     public InputTransaction onPickSuggestionManually(SettingsValues settingsValues, SuggestedWordInfo suggestionInfo,
             CapsMode keyboardCapsMode, LatinIME.UIHandler handler) {
-        if (mPanelSearchMode == PANEL_SEARCH_EMOJI) {
-            final InputTransaction pickTransaction = new InputTransaction(settingsValues,
-                    Event.createSuggestionPickedEvent(suggestionInfo), SystemClock.uptimeMillis(),
-                    mSpaceState, keyboardCapsMode);
-            if (suggestionInfo.isEmoji()) {
-                mConnection.commitText(suggestionInfo.getWord(), 1);
-                if (!settingsValues.mIncognitoModeEnabled) RecentEmojis.add(suggestionInfo.getWord());
-                pickTransaction.setDidAffectContents();
-            }
-            return pickTransaction;
-        }
         if (isInlineEmojiSearchAction()) {
             deleteTextReplacedByEmoji();
         }
@@ -530,7 +520,7 @@ public final class InputLogic {
     }
 
     public void onStartBatchInput(SettingsValues settingsValues, KeyboardSwitcher keyboardSwitcher, LatinIME.UIHandler handler) {
-        if (mPanelSearchMode != 0) return; // gestures are not supported inside the emoji/GIF search field
+        if (mPanelSearchMode != 0) return; // gestures are not supported inside the emoji search field
         mInputLogicHandler.onStartBatchInput();
         handler.showGesturePreviewAndSetSuggestions(SuggestedWords.getEmptyBatchInstance(), false);
         handler.cancelUpdateSuggestionStrip();
@@ -607,12 +597,12 @@ public final class InputLogic {
      */
     private int mAutoCommitSequenceNumber = 1;
     public void onUpdateBatchInput(final InputPointers batchPointers) {
-        if (mPanelSearchMode != 0) return; // gestures are not supported inside the emoji/GIF search field
+        if (mPanelSearchMode != 0) return; // gestures are not supported inside the emoji search field
         mInputLogicHandler.onUpdateBatchInput(batchPointers, mAutoCommitSequenceNumber);
     }
 
     public void onEndBatchInput(final InputPointers batchPointers) {
-        if (mPanelSearchMode != 0) return; // gestures are not supported inside the emoji/GIF search field
+        if (mPanelSearchMode != 0) return; // gestures are not supported inside the emoji search field
         mInputLogicHandler.updateTailBatchInput(batchPointers, mAutoCommitSequenceNumber);
         ++mAutoCommitSequenceNumber;
     }
@@ -848,7 +838,7 @@ public final class InputLogic {
                 break;
             case KeyCode.EMOJI_SEARCH:
                 commitTyped(sv, LastComposedWord.NOT_A_SEPARATOR);
-                if (!startPanelSearch(PANEL_SEARCH_EMOJI))
+                if (!startPanelSearch())
                     mLatinIME.launchEmojiSearch(); // fallback: separate search window
                 break;
             case KeyCode.SEND_INTENT_ONE, KeyCode.SEND_INTENT_TWO, KeyCode.SEND_INTENT_THREE:
@@ -2495,11 +2485,7 @@ public final class InputLogic {
             callback.onGetSuggestedWords(SuggestedWords.getEmptyInstance());
             return;
         }
-        if (mPanelSearchMode == PANEL_SEARCH_EMOJI) {
-            callback.onGetSuggestedWords(panelEmojiResults(sequenceNumber));
-            return;
-        }
-        if (mPanelSearchMode == PANEL_SEARCH_GIF) {
+        if (mPanelSearchMode != 0) {
             callback.onGetSuggestedWords(SuggestedWords.getEmptyInstance());
             return;
         }
@@ -2648,10 +2634,9 @@ public final class InputLogic {
         else sendDownUpKeyEvent(KeyEvent.KEYCODE_PASTE);
     }
 
-    // ---- Gboard style search field of the emoji panel (emoji and GIF search) ----
+    // ---- Gboard style search field of the emoji panel (emoji search) ----
 
     public static final int PANEL_SEARCH_EMOJI = 1;
-    public static final int PANEL_SEARCH_GIF = 2;
     private int mPanelSearchMode = 0;
     private final StringBuilder mPanelSearchQuery = new StringBuilder();
     private SingleDictionaryFacilitator mPanelEmojiDictionary;
@@ -2661,20 +2646,17 @@ public final class InputLogic {
     }
 
     /** Starts searching in the keyboard's own search field. Returns false if not possible (caller can fall back). */
-    public boolean startPanelSearch(final int mode) {
+    public boolean startPanelSearch() {
         final SettingsValues sv = Settings.getValues();
         if (mPanelSearchMode != 0 || sv.mCodingMode || mLatinIME.isEmojiSearch()) return false;
-        if (mode == PANEL_SEARCH_EMOJI) {
-            if (!mLatinIME.hasSuggestionStripView()) return false;
-            mPanelEmojiDictionary = EmojiSearchActivity.createEmojiDictFacilitatorForCurrentSettings(mLatinIME);
-            if (mPanelEmojiDictionary == null) return false;
-        }
+        mPanelEmojiDictionary = EmojiSearchActivity.createEmojiDictFacilitatorForCurrentSettings(mLatinIME);
+        if (mPanelEmojiDictionary == null) return false;
         commitTyped(sv, LastComposedWord.NOT_A_SEPARATOR);
-        mPanelSearchMode = mode;
+        mPanelSearchMode = PANEL_SEARCH_EMOJI;
         mPanelSearchQuery.setLength(0);
         final KeyboardSwitcher switcher = KeyboardSwitcher.getInstance();
         switcher.resetKeyboardStateToAlphabet();
-        switcher.showPanelSearch(mode);
+        switcher.showPanelSearch();
         onPanelSearchChanged();
         return true;
     }
@@ -2688,7 +2670,6 @@ public final class InputLogic {
             mPanelEmojiDictionary = null;
         }
         KeyboardSwitcher.getInstance().hidePanelSearch();
-        mSuggestionStripViewAccessor.setNeutralSuggestionStrip();
     }
 
     public void clearPanelSearch() {
@@ -2699,9 +2680,16 @@ public final class InputLogic {
 
     private void onPanelSearchChanged() {
         final String query = mPanelSearchQuery.toString();
-        KeyboardSwitcher.getInstance().setPanelSearchQuery(query);
-        if (mPanelSearchMode == PANEL_SEARCH_EMOJI)
-            mSuggestionStripViewAccessor.setSuggestions(panelEmojiResults(SuggestedWords.NOT_A_SEQUENCE_NUMBER));
+        final KeyboardSwitcher switcher = KeyboardSwitcher.getInstance();
+        switcher.setPanelSearchQuery(query);
+        switcher.setPanelSearchResults(panelEmojiList(), query);
+    }
+
+    /** Called when an emoji was tapped in the search results. */
+    public void commitPanelEmoji(final String emoji) {
+        if (mPanelSearchMode == 0 || emoji == null || emoji.isEmpty()) return;
+        mConnection.commitText(emoji, 1);
+        if (!Settings.getValues().mIncognitoModeEnabled) RecentEmojis.add(emoji);
     }
 
     private InputTransaction handlePanelSearchEvent(final SettingsValues sv, final Event event, final CapsMode keyboardCapsMode) {
@@ -2735,18 +2723,10 @@ public final class InputLogic {
         }
         final int codePoint = event.getCodePoint();
         if (codePoint == '\n') {
-            if (mPanelSearchMode == PANEL_SEARCH_GIF) {
-                KeyboardSwitcher.getInstance().searchGifsNow(mPanelSearchQuery.toString());
-            } else {
-                final SuggestedWords words = panelEmojiResults(SuggestedWords.NOT_A_SEQUENCE_NUMBER);
-                if (words.size() > 1) {
-                    final SuggestedWordInfo first = words.getInfo(1);
-                    if (first.isEmoji()) {
-                        mConnection.commitText(first.getWord(), 1);
-                        if (!sv.mIncognitoModeEnabled) RecentEmojis.add(first.getWord());
-                        transaction.setDidAffectContents();
-                    }
-                }
+            final List<String> emojis = panelEmojiList();
+            if (!emojis.isEmpty()) {
+                commitPanelEmoji(emojis.get(0));
+                transaction.setDidAffectContents();
             }
             return transaction;
         }
@@ -2758,28 +2738,23 @@ public final class InputLogic {
         return transaction;
     }
 
-    private SuggestedWords panelEmojiResults(final int sequenceNumber) {
+    private List<String> panelEmojiList() {
         final String input = mPanelSearchQuery.toString().trim();
-        final var list = new ArrayList<SuggestedWordInfo>();
-        final var typed = new SuggestedWordInfo(input, "", SuggestedWordInfo.MAX_SCORE, SuggestedWordInfo.KIND_TYPED,
-                Dictionary.DICTIONARY_USER_TYPED, SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE, null);
-        list.add(typed);
+        final LinkedHashSet<String> out = new LinkedHashSet<>();
         if (input.isEmpty()) {
             // nothing typed yet: offer recently used emojis
-            int count = 0;
             for (final String emoji : RecentEmojis.get()) {
-                list.add(new SuggestedWordInfo(emoji, "", SuggestedWordInfo.MAX_SCORE - count, SuggestedWordInfo.KIND_TYPED,
-                        Dictionary.DICTIONARY_USER_TYPED, SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE, null));
-                if (++count >= 20) break;
+                out.add(emoji);
+                if (out.size() >= 48) break;
             }
         } else if (mPanelEmojiDictionary != null) {
             final var suggestions = mPanelEmojiDictionary.getSuggestions(StringUtilsKt.splitOnWhitespace(input));
             for (final var suggestion : suggestions) {
-                if (suggestion.isEmoji()) list.add(Suggest.useDefaultEmojiSkinTone(suggestion));
+                if (suggestion.isEmoji()) out.add(Suggest.useDefaultEmojiSkinTone(suggestion).getWord());
+                if (out.size() >= 120) break;
             }
         }
-        if (list.size() == 1) return SuggestedWords.getEmptyInstance();
-        return new SuggestedWords(list, null, typed, false, false, false, InputStyle.TYPING, sequenceNumber);
+        return new ArrayList<>(out);
     }
 
     private void enterInlineEmojiSearchIfNeeded(int codePoint, SettingsValues settingsValues) {
