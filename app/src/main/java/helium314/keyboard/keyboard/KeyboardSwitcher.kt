@@ -379,6 +379,14 @@ class KeyboardSwitcher private constructor() {
 
     fun startPanelSearch(): Boolean = latinIME.startPanelSearch()
 
+    fun toggleGifPanel() { (visibleKeyboardView as? EmojiPalettesView)?.toggleGifPanel() }
+
+    /** slides the content of the keyboard frame (not its background) down by [px], used by the GIF panel expand animation */
+    fun setPanelContentShift(px: Float) {
+        val frame = inputView?.keyboardFrame as? android.view.ViewGroup ?: return
+        for (i in 0 until frame.childCount) frame.getChildAt(i).translationY = px
+    }
+
     fun sendLocalGif(gif: helium314.keyboard.keyboard.emoji.LocalGif) = helium314.keyboard.keyboard.emoji.GifFolders.send(latinIME, gif)
 
     fun onToggleKeyboard(toggleState: KeyboardSwitchState) {

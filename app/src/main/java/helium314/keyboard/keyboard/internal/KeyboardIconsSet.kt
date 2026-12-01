@@ -66,6 +66,7 @@ class KeyboardIconsSet private constructor() {
         const val NAME_ENTER_KEY = "enter_key"
         const val NAME_GO_KEY = "go_key"
         const val NAME_SEARCH_KEY = "search_key"
+        const val NAME_EMOJI_SEARCH_KEY = "emoji_search_key"
         const val NAME_SEND_KEY = "send_key"
         const val NAME_NEXT_KEY = "next_key"
         const val NAME_DONE_KEY = "done_key"
@@ -106,6 +107,7 @@ class KeyboardIconsSet private constructor() {
             NAME_ENTER_KEY to                   R.drawable.sym_keyboard_return_holo,
 //            NAME_GO_KEY to                      null,
             NAME_SEARCH_KEY to                  R.drawable.sym_keyboard_search_holo,
+            NAME_EMOJI_SEARCH_KEY to            R.drawable.sym_keyboard_emoji_search,
 //            NAME_SEND_KEY to                    null,
 //            NAME_DONE_KEY to                    null,
 //            NAME_NEXT_KEY to                    null,
@@ -170,6 +172,7 @@ class KeyboardIconsSet private constructor() {
             NAME_ENTER_KEY to                   R.drawable.sym_keyboard_return_lxx,
             NAME_GO_KEY to                      R.drawable.sym_keyboard_go_lxx,
             NAME_SEARCH_KEY to                  R.drawable.sym_keyboard_search_lxx,
+            NAME_EMOJI_SEARCH_KEY to            R.drawable.sym_keyboard_emoji_search,
             NAME_SEND_KEY to                    R.drawable.sym_keyboard_send_lxx,
             NAME_DONE_KEY to                    R.drawable.sym_keyboard_done_lxx,
             NAME_NEXT_KEY to                    R.drawable.ic_arrow_right,
@@ -234,6 +237,7 @@ class KeyboardIconsSet private constructor() {
             NAME_ENTER_KEY to                   R.drawable.sym_keyboard_return_rounded,
             NAME_GO_KEY to                      R.drawable.sym_keyboard_go_rounded,
             NAME_SEARCH_KEY to                  R.drawable.sym_keyboard_search_rounded,
+            NAME_EMOJI_SEARCH_KEY to            R.drawable.sym_keyboard_emoji_search,
             NAME_SEND_KEY to                    R.drawable.sym_keyboard_send_rounded,
             NAME_DONE_KEY to                    R.drawable.sym_keyboard_done_rounded,
             NAME_NEXT_KEY to                    R.drawable.ic_arrow_right_rounded,

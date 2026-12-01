@@ -49,8 +49,7 @@ internal class EmojiCategory(private val context: Context, private val layoutSet
         CategoryProperties(Category.ACTIVITIES),
         CategoryProperties(Category.OBJECTS),
         CategoryProperties(Category.SYMBOLS),
-        if (canShowFlagEmoji()) CategoryProperties(Category.FLAGS) else null,
-        CategoryProperties(Category.EMOTICONS)
+        if (canShowFlagEmoji()) CategoryProperties(Category.FLAGS) else null
     )
 
     private val categoryKeyboardMap = ConcurrentHashMap<Long, DynamicGridKeyboard>()

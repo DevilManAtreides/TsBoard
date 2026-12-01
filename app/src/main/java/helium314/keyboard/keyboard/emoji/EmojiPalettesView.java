@@ -202,7 +202,6 @@ public final class EmojiPalettesView extends LinearLayout
     private final EmojiCategory mEmojiCategory;
     private ViewPager2 mPager;
     private GifPanelView mGifPanel;
-    private TextView mGifTab;
     private static boolean sGifShown = false;
 
     public EmojiPalettesView(final Context context, final AttributeSet attrs) {
@@ -261,50 +260,8 @@ public final class EmojiPalettesView extends LinearLayout
         }
     }
 
-    private void addSearchPill(LinearLayout host) {
-        final float d = getResources().getDisplayMetrics().density;
-        final LinearLayout pill = new LinearLayout(getContext());
-        pill.setOrientation(LinearLayout.HORIZONTAL);
-        pill.setGravity(Gravity.CENTER_VERTICAL);
-        pill.setPadding((int) (12 * d), 0, (int) (8 * d), 0);
-        final GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(40 * d);
-        bg.setColor(mColors.get(ColorType.EMOJI_SEARCH_BACKGROUND));
-        pill.setBackground(bg);
-        final ImageView icon = new ImageView(getContext());
-        icon.setImageResource(R.drawable.sym_keyboard_search_lxx);
-        mColors.setColor(icon, ColorType.EMOJI_CATEGORY);
-        pill.addView(icon, new LinearLayout.LayoutParams((int) (18 * d), (int) (18 * d)));
-        final TextView mSearchPillText = new TextView(getContext());
-        mSearchPillText.setText("Search");
-        mSearchPillText.setTextSize(15);
-        mSearchPillText.setMaxLines(1);
-        mSearchPillText.setTextColor(mColors.get(ColorType.EMOJI_CATEGORY));
-        mSearchPillText.setPadding((int) (8 * d), 0, 0, 0);
-        pill.addView(mSearchPillText, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 2.4f);
-        lp.setMargins((int) (4 * d), (int) (5 * d), (int) (6 * d), (int) (5 * d));
-        host.addView(pill, lp);
-        pill.setOnClickListener(v -> {
-            AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, this, HapticEvent.KEY_PRESS);
-            final boolean started = KeyboardSwitcher.getInstance().startPanelSearch();
-            if (!started) // no emoji dictionary: old search window
-                mKeyboardActionListener.onCodeInput(KeyCode.EMOJI_SEARCH, NOT_A_COORDINATE, NOT_A_COORDINATE, false);
-        });
-    }
-
-    private void addGifTab(LinearLayout host) {
-        mGifTab = new TextView(getContext());
-        mGifTab.setText("GIF");
-        mGifTab.setTextSize(14);
-        mGifTab.setTypeface(Typeface.DEFAULT_BOLD);
-        mGifTab.setGravity(Gravity.CENTER);
-        mGifTab.setTextColor(mColors.get(ColorType.EMOJI_CATEGORY));
-        host.addView(mGifTab, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.3f));
-        mGifTab.setOnClickListener(v -> {
-            AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, this, HapticEvent.KEY_PRESS);
-            showGifPanel(true);
-        });
+    public void toggleGifPanel() {
+        showGifPanel(!sGifShown);
     }
 
     private void showGifPanel(final boolean show) {
@@ -322,12 +279,11 @@ public final class EmojiPalettesView extends LinearLayout
         mPager.setVisibility(show ? View.GONE : View.VISIBLE);
         mEmojiCategoryPageIndicatorView.setVisibility(show ? View.GONE : View.VISIBLE);
         if (mGifPanel != null) {
-            if (!show) mGifPanel.setExpanded(false);
+            if (!show) mGifPanel.collapseNow();
             mGifPanel.setVisibility(show ? View.VISIBLE : View.GONE);
             if (show) mGifPanel.refresh();
             requestLayout();
         }
-        if (mGifTab != null) mGifTab.setTextColor(mColors.get(show ? ColorType.EMOJI_CATEGORY_SELECTED : ColorType.EMOJI_CATEGORY));
         if (Settings.getValues().isSecondaryStripVisible() && mTabStrip != null) {
             final View current = mTabStrip.findViewWithTag(mEmojiCategory.getCurrentCategory());
             if (current instanceof ImageView)
@@ -341,8 +297,6 @@ public final class EmojiPalettesView extends LinearLayout
         mEmojiCategory.initialize();
         mTabStrip = (LinearLayout) KeyboardSwitcher.getInstance().getEmojiTabStrip();
         if (Settings.getValues().isSecondaryStripVisible()) {
-            addSearchPill(mTabStrip);
-            addGifTab(mTabStrip);
             for (EmojiCategory.CategoryProperties properties : mEmojiCategory.getShownCategories()) {
                 addTab(mTabStrip, properties.getCategory());
             }
@@ -452,7 +406,7 @@ public final class EmojiPalettesView extends LinearLayout
         mEmojiCategory.reloadRecents(); // in case recents changed from outside emoji keyboards
         setupSidePadding();
         initDictionaryFacilitator();
-        showGifPanel(sGifShown && mGifTab != null);
+        showGifPanel(sGifShown);
     }
 
     private void addRecentKey(Key key) {
@@ -505,7 +459,7 @@ public final class EmojiPalettesView extends LinearLayout
     public void stopEmojiPalettes() {
         if (!initialized) return;
         getRecentsKeyboard().flushPendingRecentKeys();
-        if (mGifPanel != null) mGifPanel.setExpanded(false);
+        if (mGifPanel != null) mGifPanel.collapseNow();
     }
 
     private DynamicGridKeyboard getRecentsKeyboard() {

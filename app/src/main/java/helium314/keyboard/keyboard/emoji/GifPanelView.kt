@@ -3,8 +3,12 @@ package helium314.keyboard.keyboard.emoji
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Intent
 import android.graphics.BitmapFactory
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.GradientDrawable
@@ -15,6 +19,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -22,6 +27,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.latin.common.ColorType
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.Log
@@ -46,14 +52,19 @@ class GifPanelView(context: Context, private val basePanelHeight: Int, private v
     private var selected = 0
     private var token = 0
     private var expanded = false
+    private var progress = 0f // 0 = collapsed, 1 = expanded, animated in between
+    private var layoutExpanded = false // the keyboard window has its expanded size (set once per expand, so the app behind resizes only once)
+    private var animator: ValueAnimator? = null
     private val density = resources.displayMetrics.density
     private val tabsHeight = (40 * density).toInt()
     private val collapsedItemHeight = (basePanelHeight - tabsHeight).coerceAtLeast((90 * density).toInt())
     private val expandedItemHeight = minOf(collapsedItemHeight, (resources.displayMetrics.widthPixels / 3 * 0.75f).toInt())
-    private val itemHeight get() = if (expanded) expandedItemHeight else collapsedItemHeight
+    private val expandedPanelHeight = tabsHeight + EXPANDED_ROWS * expandedItemHeight
+    private val itemHeight get() = (collapsedItemHeight + (expandedItemHeight - collapsedItemHeight) * progress).toInt()
+    private val currentHeight get() = (basePanelHeight + (expandedPanelHeight - basePanelHeight) * progress).toInt()
 
     /** how much taller than the normal emoji panel this view currently is */
-    val extraHeight: Int get() = if (expanded) tabsHeight + EXPANDED_ROWS * expandedItemHeight - basePanelHeight else 0
+    val extraHeight: Int get() = if (layoutExpanded) expandedPanelHeight - basePanelHeight else 0
 
     init {
         orientation = VERTICAL
@@ -124,30 +135,99 @@ class GifPanelView(context: Context, private val basePanelHeight: Int, private v
 
     private fun updateToggle() { toggle.text = if (expanded) "\u25BE" else "\u25B4" }
 
-    fun setExpanded(value: Boolean) {
-        if (expanded == value) return
+    /**
+     * Expands (4 rows, scrolls) or collapses (1 row). Animated unless [animate] is false.
+     * The keyboard window is resized only once (at the start of an expand, at the end of a collapse), because resizing
+     * it on every frame makes the app behind (WhatsApp, Snapchat, ...) relayout choppily. In between, the keyboard
+     * content is slid and clipped inside the already resized window.
+     */
+    @JvmOverloads
+    fun setExpanded(value: Boolean, animate: Boolean = true) {
+        if (expanded == value && animator?.isRunning != true) return
         expanded = value
-        helium314.keyboard.latin.common.BackgroundZoom.active = value
         updateToggle()
+        animator?.cancel()
+        if (!value) list.scrollToPosition(0)
+        if (!animate || !isAttachedToWindow) {
+            progress = if (value) 1f else 0f
+            setLayoutExpanded(value)
+            applyProgress()
+            if (!value) helium314.keyboard.latin.common.BackgroundZoom.active = false
+            return
+        }
+        if (value) {
+            helium314.keyboard.latin.common.BackgroundZoom.active = true
+            setLayoutExpanded(true)
+        }
+        applyProgress()
+        animator = ValueAnimator.ofFloat(progress, if (value) 1f else 0f).apply {
+            duration = 340
+            interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+            addUpdateListener { progress = it.animatedValue as Float; applyProgress() }
+            addListener(object : AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(animation: Animator) { cancelled = true }
+                override fun onAnimationEnd(animation: Animator) {
+                    if (cancelled || expanded) return
+                    // collapse finished: now the window can shrink, all in one step
+                    setLayoutExpanded(false)
+                    applyProgress()
+                    helium314.keyboard.latin.common.BackgroundZoom.active = false
+                }
+            })
+            start()
+        }
+    }
+
+    /** no animation, e.g. when the panel is hidden */
+    fun collapseNow() = setExpanded(false, false)
+
+    private fun setLayoutExpanded(value: Boolean) {
+        if (layoutExpanded == value) return
+        layoutExpanded = value
         val lp = layoutParams
-        lp.height = if (expanded) tabsHeight + EXPANDED_ROWS * expandedItemHeight else basePanelHeight
+        lp.height = if (value) expandedPanelHeight else basePanelHeight
         layoutParams = lp
-        list.adapter?.notifyDataSetChanged()
-        list.scrollToPosition(0)
-        requestLayout()
         (parent as? android.view.View)?.requestLayout()
+    }
+
+    /** applies the current animation progress: item heights, visible part of the panel and the slide of the keyboard content */
+    private fun applyProgress() {
+        val h = itemHeight
+        for (i in 0 until list.childCount) {
+            val child = list.getChildAt(i)
+            val clp = child.layoutParams
+            if (clp != null && clp.height != h) {
+                clp.height = h
+                child.layoutParams = clp
+            }
+        }
+        val delta = (expandedPanelHeight - basePanelHeight).toFloat()
+        val shift = if (layoutExpanded) delta * (1f - progress) else 0f
+        // everything is laid out at the expanded size: slide it down and hide the lower part of the panel,
+        // so it looks like the panel grows (bottom row stays in place)
+        clipBounds = if (layoutExpanded && width > 0) Rect(0, 0, width, currentHeight) else null
+        KeyboardSwitcher.getInstance().setPanelContentShift(shift)
+        (parent as? android.view.View)?.findViewById<android.view.View>(helium314.keyboard.latin.R.id.bottom_row_keyboard)?.translationY = -shift
     }
 
     /** swipe up on the grid expands it, swipe down at the top collapses it again */
     private inner class SwipeListener : RecyclerView.OnItemTouchListener {
+        private var downX = 0f
         private var downY = 0f
         private val slop = ViewConfiguration.get(context).scaledTouchSlop * 3
 
         override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> downY = e.y
+                MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y }
                 MotionEvent.ACTION_MOVE -> {
+                    val dx = e.x - downX
                     val dy = e.y - downY
+                    if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.5f) {
+                        // horizontal swipe: next / previous tab
+                        selectTab(selected + if (dx < 0) 1 else -1)
+                        return true
+                    }
                     if (!expanded && dy < -slop) { setExpanded(true); return true }
                     if (expanded && dy > slop && !rv.canScrollVertically(-1)) { setExpanded(false); return true }
                 }
@@ -208,7 +288,7 @@ class GifPanelView(context: Context, private val basePanelHeight: Int, private v
 
     /** Shows the tabs. Uses the last scan right away and rescans in the background, call whenever the panel is shown. */
     fun refresh() {
-        setExpanded(false)
+        collapseNow()
         val my = ++token
         GifFolders.cachedTabs?.let { applyTabs(it) } ?: run {
             setItems(emptyList())
@@ -218,6 +298,16 @@ class GifPanelView(context: Context, private val basePanelHeight: Int, private v
         gifPool.execute {
             val found = GifFolders.discoverTabs(context)
             gifMain.post { if (my == token) applyTabs(found) }
+        }
+    }
+
+    private fun selectTab(index: Int) {
+        if (tabs.isEmpty() || index !in tabs.indices || index == selected) return
+        selected = index
+        applyTabs(tabs)
+        tabRow.post {
+            val chip = tabRow.getChildAt(selected) ?: return@post
+            scroll.smoothScrollTo((chip.left - (scroll.width - chip.width) / 2).coerceAtLeast(0), 0)
         }
     }
 

@@ -841,6 +841,9 @@ public final class InputLogic {
                 if (!startPanelSearch())
                     mLatinIME.launchEmojiSearch(); // fallback: separate search window
                 break;
+            case KeyCode.GIF_PANEL:
+                KeyboardSwitcher.getInstance().toggleGifPanel();
+                break;
             case KeyCode.SEND_INTENT_ONE, KeyCode.SEND_INTENT_TWO, KeyCode.SEND_INTENT_THREE:
                 IntentUtils.handleSendIntentKey(mLatinIME, event.getKeyCode());
             case KeyCode.IME_HIDE_UI:
