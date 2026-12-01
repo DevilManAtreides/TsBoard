@@ -53,8 +53,19 @@ object GifFolders {
         save(context, current + Folder(treeUri.toString(), folderName(context, treeUri)))
     }
 
-    fun rename(context: Context, uri: String, newName: String) =
-        save(context, list(context).map { if (it.uri == uri) Folder(it.uri, newName) else it })
+    /** Custom tab names, keyed by the folder's document uri. */
+    private fun customNames(context: Context): Map<String, String> {
+        val raw = context.prefs().getString(Settings.PREF_GIF_TAB_NAMES, "") ?: ""
+        if (raw.isEmpty()) return emptyMap()
+        return runCatching { Json.decodeFromString<Map<String, String>>(raw) }.getOrDefault(emptyMap())
+    }
+
+    /** Renames a tab. A blank name goes back to the folder's own name. */
+    fun renameTab(context: Context, tabId: String, newName: String) {
+        val names = customNames(context).toMutableMap()
+        if (newName.isBlank()) names.remove(tabId) else names[tabId] = newName.trim()
+        context.prefs().edit { putString(Settings.PREF_GIF_TAB_NAMES, Json.encodeToString(names)) }
+    }
 
     fun remove(context: Context, uri: String) {
         save(context, list(context).filter { it.uri != uri })
@@ -73,32 +84,61 @@ object GifFolders {
         return DocumentsContract.getTreeDocumentId(treeUri).substringAfterLast('/').substringAfterLast(':').ifEmpty { "GIFs" }
     }
 
-    /** GIF (and animated WebP) files directly inside the folder, newest first. Blocking. */
-    fun listGifs(context: Context, folder: Folder): List<LocalGif> {
-        val tree = Uri.parse(folder.uri)
-        val out = ArrayList<LocalGif>()
-        try {
-            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-            val cols = arrayOf(
-                DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_LAST_MODIFIED
-            )
-            context.contentResolver.query(children, cols, null, null, null)?.use { c ->
-                while (c.moveToNext()) {
-                    val mime = c.getString(2) ?: continue
-                    val name = c.getString(1) ?: ""
-                    val isGif = mime == "image/gif" || (mime == "image/webp" && name.endsWith(".webp", true)) || name.endsWith(".gif", true)
-                    if (!isGif) continue
-                    out.add(LocalGif(
-                        DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)), name,
-                        if (mime == "image/webp") mime else "image/gif", c.getLong(3)
-                    ))
+    /** A folder (somewhere below a chosen root) that directly contains GIFs. */
+    class Tab(val id: String, val name: String, val defaultName: String, val gifs: List<LocalGif>)
+
+    @Volatile
+    var cachedTabs: List<Tab>? = null
+
+    private const val MAX_DEPTH = 8
+    private const val MAX_FOLDERS = 500
+
+    /** Scans every chosen folder and all its subfolders. Each folder that directly holds GIFs becomes a tab. Blocking. */
+    fun discoverTabs(context: Context): List<Tab> {
+        val names = customNames(context)
+        val tabs = ArrayList<Tab>()
+        for (root in list(context)) {
+            val tree = Uri.parse(root.uri)
+            val queue = ArrayDeque<Triple<String, String, Int>>() // document id, name, depth
+            queue.add(Triple(DocumentsContract.getTreeDocumentId(tree), root.name, 0))
+            var visited = 0
+            while (queue.isNotEmpty() && visited < MAX_FOLDERS) {
+                val (docId, folderName, depth) = queue.removeFirst()
+                visited++
+                val gifs = ArrayList<LocalGif>()
+                try {
+                    val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
+                    val cols = arrayOf(
+                        DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                        DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_LAST_MODIFIED
+                    )
+                    context.contentResolver.query(children, cols, null, null, null)?.use { c ->
+                        while (c.moveToNext()) {
+                            val id = c.getString(0) ?: continue
+                            val name = c.getString(1) ?: ""
+                            val mime = c.getString(2) ?: continue
+                            if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                                if (depth < MAX_DEPTH) queue.add(Triple(id, name, depth + 1))
+                                continue
+                            }
+                            val isGif = mime == "image/gif" || (mime == "image/webp" && name.endsWith(".webp", true)) || name.endsWith(".gif", true)
+                            if (!isGif) continue
+                            gifs.add(LocalGif(
+                                DocumentsContract.buildDocumentUriUsingTree(tree, id), name,
+                                if (mime == "image/webp") mime else "image/gif", c.getLong(3)
+                            ))
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "listing $folderName failed", e)
                 }
+                if (gifs.isEmpty()) continue
+                val tabId = DocumentsContract.buildDocumentUriUsingTree(tree, docId).toString()
+                tabs.add(Tab(tabId, names[tabId] ?: folderName, folderName, gifs.sortedByDescending { it.modified }))
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "listing ${folder.name} failed", e)
         }
-        return out.sortedByDescending { it.modified }
+        cachedTabs = tabs
+        return tabs
     }
 
     /** Copies the GIF to the keyboard's shared file area and commits it to the editor. */
@@ -123,12 +163,19 @@ object GifFolders {
 
     private fun deliver(ime: LatinIME, gif: LocalGif, file: File) {
         val ei = ime.currentInputEditorInfo
-        val accepts = ei != null && EditorInfoCompat.getContentMimeTypes(ei).any { ClipDescription.compareMimeTypes(gif.mime, it) }
+        val uri = FileProvider.getUriForFile(ime, ime.getString(R.string.clipboard_provider_authority), file)
+        val types = if (ei != null) EditorInfoCompat.getContentMimeTypes(ei).toList() else emptyList()
+        val accepts = types.any { ClipDescription.compareMimeTypes(gif.mime, it) }
+        Log.i(TAG, "sending ${gif.name} (${file.length()} bytes) to ${ei?.packageName}, accepted types: $types, accepted=$accepts")
         if (accepts) {
-            val uri = FileProvider.getUriForFile(ime, ime.getString(R.string.clipboard_provider_authority), file)
+            // some apps read the file after the temporary keyboard grant is gone, so grant the target app access explicitly
+            runCatching { ime.grantUriPermission(ei!!.packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             ime.commitContentUri(InputContentInfoCompat(uri, ClipDescription("GIF", arrayOf(gif.mime)), null))
         } else {
-            KeyboardSwitcher.getInstance().showToast("This app doesn't accept GIFs from keyboards", false)
+            // the app doesn't take GIFs from keyboards: copy it so it can be pasted
+            val cm = ime.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+            runCatching { cm?.setPrimaryClip(android.content.ClipData.newUri(ime.contentResolver, "GIF", uri)) }
+            KeyboardSwitcher.getInstance().showToast("This app doesn't accept GIFs from keyboards. Copied it, long-press the text box and paste", false)
         }
     }
 }

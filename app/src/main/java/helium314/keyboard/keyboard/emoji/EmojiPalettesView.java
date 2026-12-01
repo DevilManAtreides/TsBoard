@@ -233,8 +233,9 @@ public final class EmojiPalettesView extends LinearLayout
         // The main keyboard expands to the entire this {@link KeyboardView}.
         final int width = ResourceUtils.getKeyboardWidth(getContext(), Settings.getValues())
                 + getPaddingLeft() + getPaddingRight();
+        final int gifExtra = (mGifPanel != null && mGifPanel.getVisibility() == View.VISIBLE) ? mGifPanel.getExtraHeight() : 0;
         final int height = ResourceUtils.getSecondaryKeyboardHeight(res, Settings.getValues())
-                + getPaddingTop() + getPaddingBottom();
+                + getPaddingTop() + getPaddingBottom() + gifExtra;
         mEmojiCategoryPageIndicatorView.mWidth = width;
         setMeasuredDimension(width, height);
     }
@@ -321,8 +322,10 @@ public final class EmojiPalettesView extends LinearLayout
         mPager.setVisibility(show ? View.GONE : View.VISIBLE);
         mEmojiCategoryPageIndicatorView.setVisibility(show ? View.GONE : View.VISIBLE);
         if (mGifPanel != null) {
+            if (!show) mGifPanel.setExpanded(false);
             mGifPanel.setVisibility(show ? View.VISIBLE : View.GONE);
             if (show) mGifPanel.refresh();
+            requestLayout();
         }
         if (mGifTab != null) mGifTab.setTextColor(mColors.get(show ? ColorType.EMOJI_CATEGORY_SELECTED : ColorType.EMOJI_CATEGORY));
         if (Settings.getValues().isSecondaryStripVisible() && mTabStrip != null) {

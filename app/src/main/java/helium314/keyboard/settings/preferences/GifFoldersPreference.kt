@@ -9,12 +9,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -25,23 +29,36 @@ import androidx.compose.ui.unit.dp
 import helium314.keyboard.keyboard.emoji.GifFolders
 import helium314.keyboard.settings.Setting
 import helium314.keyboard.settings.dialogs.TextInputDialog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-/** Manage the folders shown as tabs in the keyboard's GIF panel: add (system folder picker), rename, remove. */
+/**
+ * Choose the folders for the keyboard's GIF panel. Every subfolder that contains GIFs becomes a tab,
+ * named like the folder. Tab names can be changed.
+ */
 @Composable
 fun GifFoldersPreference(setting: Setting) {
     val context = LocalContext.current
     var folders by remember { mutableStateOf(GifFolders.list(context)) }
+    var tabs by remember { mutableStateOf<List<GifFolders.Tab>?>(null) }
+    var version by remember { mutableIntStateOf(0) } // changes whenever folders or names change, triggers a rescan
     var showDialog by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf<GifFolders.Folder?>(null) }
+    var renaming by remember { mutableStateOf<GifFolders.Tab?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             GifFolders.add(context, uri)
             folders = GifFolders.list(context)
+            version++
         }
+    }
+    LaunchedEffect(showDialog, version) {
+        if (!showDialog) return@LaunchedEffect
+        tabs = null
+        tabs = withContext(Dispatchers.IO) { GifFolders.discoverTabs(context) }
     }
     Preference(
         name = setting.title,
-        onClick = { folders = GifFolders.list(context); showDialog = true },
+        onClick = { folders = GifFolders.list(context); version++; showDialog = true },
         description = if (folders.isEmpty()) "None added" else folders.joinToString { it.name }
     )
     if (showDialog) {
@@ -49,20 +66,29 @@ fun GifFoldersPreference(setting: Setting) {
             onDismissRequest = { showDialog = false },
             title = { Text(setting.title) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Each folder becomes a tab in the GIF panel. Tap a name to rename it.", style = MaterialTheme.typography.bodySmall)
-                    if (folders.isEmpty()) Text("No folders yet.", modifier = Modifier.padding(vertical = 8.dp))
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Chosen folders (subfolders are included automatically)", style = MaterialTheme.typography.labelLarge)
+                    if (folders.isEmpty()) Text("None yet.", modifier = Modifier.padding(vertical = 8.dp))
                     folders.forEach { folder ->
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                folder.name,
-                                modifier = Modifier.weight(1f).clickable { renaming = folder }.padding(vertical = 10.dp),
-                                style = MaterialTheme.typography.bodyLarge
-                            )
+                            Text(folder.name, modifier = Modifier.weight(1f).padding(vertical = 8.dp))
                             TextButton(onClick = {
                                 GifFolders.remove(context, folder.uri)
                                 folders = GifFolders.list(context)
+                                version++
                             }) { Text("Remove") }
+                        }
+                    }
+                    Text("Tabs found (tap to rename)", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 12.dp))
+                    val found = tabs
+                    when {
+                        found == null -> Text("Scanning…", modifier = Modifier.padding(vertical = 8.dp))
+                        found.isEmpty() -> Text("No GIFs found yet.", modifier = Modifier.padding(vertical = 8.dp))
+                        else -> found.forEach { tab ->
+                            Text(
+                                "${tab.name} (${tab.gifs.size})",
+                                modifier = Modifier.fillMaxWidth().clickable { renaming = tab }.padding(vertical = 10.dp)
+                            )
                         }
                     }
                 }
@@ -71,16 +97,18 @@ fun GifFoldersPreference(setting: Setting) {
             dismissButton = { TextButton(onClick = { showDialog = false }) { Text("Close") } }
         )
     }
-    renaming?.let { folder ->
+    renaming?.let { tab ->
         TextInputDialog(
             onDismissRequest = { renaming = null },
             onConfirmed = {
-                GifFolders.rename(context, folder.uri, it.trim())
-                folders = GifFolders.list(context)
+                GifFolders.renameTab(context, tab.id, it)
                 renaming = null
+                version++
             },
-            initialText = folder.name,
-            title = { Text("Tab name") }
+            initialText = tab.name,
+            title = { Text("Tab name") },
+            description = { Text("Leave empty to use the folder name (${tab.defaultName})") },
+            checkTextValid = { true }
         )
     }
 }
