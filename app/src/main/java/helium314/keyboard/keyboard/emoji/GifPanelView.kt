@@ -159,6 +159,9 @@ class GifPanelView(context: Context, private val basePanelHeight: Int, private v
         if (value) {
             helium314.keyboard.latin.common.BackgroundZoom.active = true
             setLayoutExpanded(true)
+        } else {
+            // collapse: give the space back to the app right away, the grid shrinks inside the smaller window
+            setLayoutExpanded(false)
         }
         applyProgress()
         animator = ValueAnimator.ofFloat(progress, if (value) 1f else 0f).apply {
@@ -170,8 +173,6 @@ class GifPanelView(context: Context, private val basePanelHeight: Int, private v
                 override fun onAnimationCancel(animation: Animator) { cancelled = true }
                 override fun onAnimationEnd(animation: Animator) {
                     if (cancelled || expanded) return
-                    // collapse finished: now the window can shrink, all in one step
-                    setLayoutExpanded(false)
                     applyProgress()
                     helium314.keyboard.latin.common.BackgroundZoom.active = false
                 }
@@ -304,8 +305,18 @@ class GifPanelView(context: Context, private val basePanelHeight: Int, private v
 
     private fun selectTab(index: Int) {
         if (tabs.isEmpty() || index !in tabs.indices || index == selected) return
+        val dir = if (index > selected) 1 else -1
         selected = index
-        applyTabs(tabs)
+        val dist = width * 0.25f
+        list.animate().cancel()
+        list.animate().translationX(-dir * dist).alpha(0f).setDuration(90).withEndAction {
+            applyTabs(tabs)
+            list.translationX = dir * dist
+            list.animate().translationX(0f).alpha(1f).setDuration(160).setInterpolator(PathInterpolator(0.2f, 0f, 0f, 1f)).start()
+        }.start()
+        // chips update at once
+        tabRow.removeAllViews()
+        tabs.forEachIndexed { i, t -> tabRow.addView(tab(t.name, i == selected) { selectTab(i) }) }
         tabRow.post {
             val chip = tabRow.getChildAt(selected) ?: return@post
             scroll.smoothScrollTo((chip.left - (scroll.width - chip.width) / 2).coerceAtLeast(0), 0)
@@ -316,7 +327,7 @@ class GifPanelView(context: Context, private val basePanelHeight: Int, private v
         tabs = newTabs
         if (selected >= tabs.size) selected = 0
         tabRow.removeAllViews()
-        tabs.forEachIndexed { i, t -> tabRow.addView(tab(t.name, i == selected) { selected = i; applyTabs(tabs) }) }
+        tabs.forEachIndexed { i, t -> tabRow.addView(tab(t.name, i == selected) { selectTab(i) }) }
         if (tabs.isEmpty()) {
             setItems(emptyList())
             if (GifFolders.list(context).isEmpty()) showStatus(NO_FOLDERS) {
