@@ -44,6 +44,7 @@ private val gifPool = Executors.newFixedThreadPool(3)
 class GifPanelView(context: Context, private val basePanelHeight: Int, private val onPick: (LocalGif) -> Unit) : LinearLayout(context) {
     private val keyColors = Settings.getValues().mColors
     private val tabRow = LinearLayout(context)
+    private val scroll = HorizontalScrollView(context)
     private val toggle = TextView(context)
     private val list = RecyclerView(context)
     private val status = TextView(context)
@@ -73,7 +74,7 @@ class GifPanelView(context: Context, private val basePanelHeight: Int, private v
         val header = LinearLayout(context)
         header.orientation = HORIZONTAL
         header.gravity = Gravity.CENTER_VERTICAL
-        val scroll = HorizontalScrollView(context)
+        // scroll is a member (tab scrolling)
         scroll.isHorizontalScrollBarEnabled = false
         tabRow.orientation = HORIZONTAL
         tabRow.gravity = Gravity.CENTER_VERTICAL
