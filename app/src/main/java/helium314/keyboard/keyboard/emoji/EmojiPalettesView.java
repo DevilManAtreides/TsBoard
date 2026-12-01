@@ -505,6 +505,7 @@ public final class EmojiPalettesView extends LinearLayout
     public void stopEmojiPalettes() {
         if (!initialized) return;
         getRecentsKeyboard().flushPendingRecentKeys();
+        if (mGifPanel != null) mGifPanel.setExpanded(false);
     }
 
     private DynamicGridKeyboard getRecentsKeyboard() {

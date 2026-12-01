@@ -127,6 +127,7 @@ class GifPanelView(context: Context, private val basePanelHeight: Int, private v
     fun setExpanded(value: Boolean) {
         if (expanded == value) return
         expanded = value
+        helium314.keyboard.latin.common.BackgroundZoom.active = value
         updateToggle()
         val lp = layoutParams
         lp.height = if (expanded) tabsHeight + EXPANDED_ROWS * expandedItemHeight else basePanelHeight

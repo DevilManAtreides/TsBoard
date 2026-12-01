@@ -349,6 +349,7 @@ class KeyboardSwitcher private constructor() {
     fun showPanelSearch() {
         val iv = inputView ?: return
         if (!ensurePanelSearchViews()) return
+        helium314.keyboard.latin.common.BackgroundZoom.active = true
         panelSearchBar?.setHint("Search emoji")
         panelSearchBar?.setQuery("")
         panelSearchBar?.isVisible = true
@@ -361,6 +362,7 @@ class KeyboardSwitcher private constructor() {
 
     fun hidePanelSearch() {
         val iv = inputView ?: return
+        helium314.keyboard.latin.common.BackgroundZoom.active = false
         panelSearchBar?.isGone = true
         emojiResultsView?.isGone = true
         iv.stripContainer.isVisible = latinIME.hasSuggestionStripView()
