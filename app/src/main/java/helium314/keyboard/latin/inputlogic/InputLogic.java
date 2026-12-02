@@ -392,6 +392,10 @@ public final class InputLogic {
             return expectCursorMove;
         }
 
+        // the user moved the cursor in the app's text field while searching: backspace should work there now
+        if (mPanelSearchMode != 0 && (oldSelStart != newSelStart || oldSelEnd != newSelEnd))
+            setPanelSearchHostFocus(true);
+
         // if all text is gone, we treat it like onStartInput
 
         // TODO: the following is probably better done in resetEntireInputState().
@@ -2641,6 +2645,8 @@ public final class InputLogic {
 
     public static final int PANEL_SEARCH_EMOJI = 1;
     private int mPanelSearchMode = 0;
+    /** true: backspace edits the text field of the app (e.g. to remove a just inserted emoji), false: it edits the search text */
+    private boolean mPanelSearchHostFocus = false;
     private final StringBuilder mPanelSearchQuery = new StringBuilder();
     private SingleDictionaryFacilitator mPanelEmojiDictionary;
 
@@ -2656,6 +2662,7 @@ public final class InputLogic {
         if (mPanelEmojiDictionary == null) return false;
         commitTyped(sv, LastComposedWord.NOT_A_SEPARATOR);
         mPanelSearchMode = PANEL_SEARCH_EMOJI;
+        mPanelSearchHostFocus = false;
         mPanelSearchQuery.setLength(0);
         final KeyboardSwitcher switcher = KeyboardSwitcher.getInstance();
         switcher.resetKeyboardStateToAlphabet();
@@ -2681,9 +2688,19 @@ public final class InputLogic {
         onPanelSearchChanged();
     }
 
+    /** Chooses which field backspace works on: the app's text field (true) or the search field (false). */
+    public void setPanelSearchHostFocus(final boolean hostFocus) {
+        if (mPanelSearchMode == 0 || mPanelSearchHostFocus == hostFocus) return;
+        mPanelSearchHostFocus = hostFocus;
+        KeyboardSwitcher.getInstance().setPanelSearchFocused(!hostFocus);
+    }
+
     private void onPanelSearchChanged() {
         final String query = mPanelSearchQuery.toString();
         final KeyboardSwitcher switcher = KeyboardSwitcher.getInstance();
+        // the search text was edited, so the search field has the focus again
+        mPanelSearchHostFocus = false;
+        switcher.setPanelSearchFocused(true);
         switcher.setPanelSearchQuery(query);
         switcher.setPanelSearchResults(panelEmojiList(), query);
     }
@@ -2693,6 +2710,8 @@ public final class InputLogic {
         if (mPanelSearchMode == 0 || emoji == null || emoji.isEmpty()) return;
         mConnection.commitText(emoji, 1);
         if (!Settings.getValues().mIncognitoModeEnabled) RecentEmojis.add(emoji);
+        // backspace now removes what was just inserted, until the search field is used or tapped again
+        setPanelSearchHostFocus(true);
     }
 
     private InputTransaction handlePanelSearchEvent(final SettingsValues sv, final Event event, final CapsMode keyboardCapsMode) {
@@ -2702,12 +2721,14 @@ public final class InputLogic {
         if (event.isFunctionalKeyEvent()) {
             switch (keyCode) {
                 case KeyCode.DELETE -> {
+                    if (mPanelSearchHostFocus) return null; // backspace works on the app's text field
                     final int len = mPanelSearchQuery.length();
                     if (len > 0) mPanelSearchQuery.setLength(len - Character.charCount(mPanelSearchQuery.codePointBefore(len)));
                     onPanelSearchChanged();
                     return transaction;
                 }
                 case KeyCode.DELETE_WORD -> {
+                    if (mPanelSearchHostFocus) return null;
                     int len = mPanelSearchQuery.length();
                     while (len > 0 && Character.isWhitespace(mPanelSearchQuery.charAt(len - 1))) len--;
                     while (len > 0 && !Character.isWhitespace(mPanelSearchQuery.charAt(len - 1))) len--;

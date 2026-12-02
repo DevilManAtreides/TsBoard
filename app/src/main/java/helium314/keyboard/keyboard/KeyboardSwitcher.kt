@@ -332,7 +332,7 @@ class KeyboardSwitcher private constructor() {
         if (panelSearchBar?.parent === frame && emojiResultsView?.parent === frame) return true
         (panelSearchBar?.parent as? android.view.ViewGroup)?.removeView(panelSearchBar)
         (emojiResultsView?.parent as? android.view.ViewGroup)?.removeView(emojiResultsView)
-        val bar = PanelSearchBar(themeContext, { latinIME.stopPanelSearch(); returnToEmojiPanel() }, { latinIME.clearPanelSearch() })
+        val bar = PanelSearchBar(themeContext, { latinIME.stopPanelSearch(); returnToEmojiPanel() }, { latinIME.clearPanelSearch() }, { latinIME.setPanelSearchHostFocus(false) })
         val results = EmojiResultsView(themeContext) { latinIME.commitPanelEmoji(it) }
         bar.visibility = View.GONE
         results.visibility = View.GONE
@@ -367,6 +367,10 @@ class KeyboardSwitcher private constructor() {
         emojiResultsView?.isGone = true
         iv.stripContainer.isVisible = latinIME.hasSuggestionStripView()
         iv.suggestionStripView.isVisible = latinIME.hasSuggestionStripView()
+    }
+
+    fun setPanelSearchFocused(focused: Boolean) {
+        panelSearchBar?.setFocused(focused)
     }
 
     fun setPanelSearchQuery(query: String) {

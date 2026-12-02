@@ -17,10 +17,12 @@ import helium314.keyboard.latin.settings.Settings
 
 /** Gboard style search bar: back arrow, text field (fed by the keyboard), clear button. */
 @SuppressLint("ViewConstructor")
-class PanelSearchBar(context: Context, onBack: () -> Unit, onClear: () -> Unit) : LinearLayout(context) {
+class PanelSearchBar(context: Context, onBack: () -> Unit, onClear: () -> Unit, onFocus: () -> Unit) : LinearLayout(context) {
     private val text = TextView(context)
     private val keyColors = Settings.getValues().mColors
     private var hint = "Search emoji"
+    private var query = ""
+    private var focused = true
 
     init {
         val d = resources.displayMetrics.density
@@ -44,6 +46,7 @@ class PanelSearchBar(context: Context, onBack: () -> Unit, onClear: () -> Unit) 
         val fieldBg = keyColors.get(ColorType.EMOJI_SEARCH_BACKGROUND)
         field.background = GradientDrawable().apply { cornerRadius = 40 * d; setColor(fieldBg) }
 
+        field.setOnClickListener { onFocus() }
         val icon = ImageView(context)
         icon.setImageResource(helium314.keyboard.latin.R.drawable.sym_keyboard_search_lxx)
         keyColors.setColor(icon, ColorType.EMOJI_CATEGORY)
@@ -68,13 +71,21 @@ class PanelSearchBar(context: Context, onBack: () -> Unit, onClear: () -> Unit) 
 
     fun setHint(h: String) { hint = h }
 
+    /** the search field has the focus (backspace edits the search text) or not (backspace edits the app's text field) */
+    fun setFocused(f: Boolean) {
+        if (focused == f) return
+        focused = f
+        setQuery(query)
+    }
+
     fun setQuery(q: String) {
+        query = q
         if (q.isEmpty()) {
             text.setTextColor(keyColors.get(ColorType.EMOJI_CATEGORY))
             text.text = hint
         } else {
             text.setTextColor(keyColors.get(ColorType.EMOJI_SEARCH_TEXT))
-            text.text = q + "|"
+            text.text = if (focused) q + "|" else q
         }
     }
 }

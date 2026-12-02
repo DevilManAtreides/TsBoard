@@ -1261,6 +1261,7 @@ public class LatinIME extends InputMethodService implements
     public boolean startPanelSearch() { return mInputLogic.startPanelSearch(); }
     public void stopPanelSearch() { mInputLogic.stopPanelSearch(); }
     public void clearPanelSearch() { mInputLogic.clearPanelSearch(); }
+    public void setPanelSearchHostFocus(boolean hostFocus) { mInputLogic.setPanelSearchHostFocus(hostFocus); }
     public boolean isPanelSearchActive() { return mInputLogic.isPanelSearchActive(); }
 
     public void commitPanelEmoji(final String emoji) { mInputLogic.commitPanelEmoji(emoji); }
