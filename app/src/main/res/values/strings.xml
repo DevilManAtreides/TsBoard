@@ -1475,4 +1475,8 @@ New dictionary:
     <string name="gesture_decoder_category">Gesture decoder</string>
     <string name="gif_folders">GIF folders</string>
     <string name="gif_folders_summary">Folders with your own GIFs, shown as tabs in the emoji panel</string>
+    <string name="symbols_number_position">Number position in number &amp; symbols layout</string>
+    <string name="symbols_number_top">Top (Number row)</string>
+    <string name="symbols_number_left">Left (Number pad)</string>
+    <string name="symbols_number_right">Right (Number pad)</string>
 </resources>

@@ -100,11 +100,12 @@ class KeyboardParser(private val params: KeyboardParams, private val context: Co
             params.mBaseWidth = params.mOccupiedWidth - params.mLeftPadding - params.mRightPadding
         }
 
+        val padSymbols = LayoutParser.usesPadSymbols(params, context)
         val numberRow = getNumberRow()
-        addNumberRowOrPopupKeys(baseKeys, numberRow)
+        if (!padSymbols) addNumberRowOrPopupKeys(baseKeys, numberRow)
         if (element.isAlphabet)
             addSymbolPopupKeys(baseKeys)
-        if (element.isAlphaOrSymbol && params.mId.numberRowEnabled) {
+        if (element.isAlphaOrSymbol && params.mId.numberRowEnabled && !padSymbols) {
             val newLabelFlags = defaultLabelFlags or
                     if (Settings.getValues().mShowNumberRowHints) 0 else Key.LABEL_FLAGS_DISABLE_HINT_LABEL
             baseKeys.add(0, numberRow.mapTo(mutableListOf()) { it.copy(newLabelFlags = newLabelFlags) })

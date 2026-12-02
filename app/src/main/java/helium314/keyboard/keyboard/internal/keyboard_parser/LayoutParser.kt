@@ -17,6 +17,7 @@ import helium314.keyboard.keyboard.internal.keyboard_parser.floris.TextKeyData
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.VariationSelector
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.toTextKey
 import helium314.keyboard.latin.common.splitOnWhitespace
+import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.utils.LayoutType
 import helium314.keyboard.latin.utils.LayoutUtils
@@ -34,11 +35,26 @@ object LayoutParser {
 
     fun clearCache() = layoutCache.clear()
 
+    /** layout name of the number pad symbols layout (contains all keys, no functional keys / number row added), or null if not used */
+    private fun padSymbolsName(params: KeyboardParams, context: Context): String? {
+        if (params.mId.element != helium314.keyboard.keyboard.KeyboardElement.SYMBOLS) return null
+        val name = params.mId.subtype.layouts[LayoutType.SYMBOLS] ?: Settings.readDefaultLayoutName(LayoutType.SYMBOLS, context.prefs())
+        if (name != "symbols") return null // custom or other symbols layout
+        return when (context.prefs().getString(Settings.PREF_SYMBOLS_NUMBER_POSITION, Defaults.PREF_SYMBOLS_NUMBER_POSITION)) {
+            "left" -> "symbols_pad_left"
+            "right" -> "symbols_pad_right"
+            else -> null // top: usual symbols layout with number row
+        }
+    }
+
+    fun usesPadSymbols(params: KeyboardParams, context: Context) = padSymbolsName(params, context) != null
+
     fun parseLayout(layoutType: LayoutType, params: KeyboardParams, context: Context): MutableList<MutableList<KeyData>> {
-        if (layoutType == LayoutType.FUNCTIONAL && !params.mId.element.takesFunctionalKeys)
+        if (layoutType == LayoutType.FUNCTIONAL && (!params.mId.element.takesFunctionalKeys || usesPadSymbols(params, context)))
             return mutableListOf(mutableListOf()) // no functional keys
-        val layoutName = if (layoutType == LayoutType.MAIN) params.mId.subtype.mainLayoutName
+        var layoutName = if (layoutType == LayoutType.MAIN) params.mId.subtype.mainLayoutName
             else params.mId.subtype.layouts[layoutType] ?: Settings.readDefaultLayoutName(layoutType, context.prefs())
+        if (layoutType == LayoutType.SYMBOLS) padSymbolsName(params, context)?.let { layoutName = it }
         return layoutCache.getOrPut(layoutType.name + layoutName) {
             createCacheLambda(layoutType, layoutName, context)
         }(params).apply {
