@@ -261,6 +261,8 @@ class KeyboardSwitcher private constructor() {
         // Has to be subtracted after calculating touchableRegion
         visibleTopY -= latinIME.emojiSearchActivityHeight
 
+        // the expanded GIF panel is drawn over the app: the app is told about the normal keyboard height only, so it doesn't resize
+        visibleTopY += (this.visibleKeyboardView as? EmojiPalettesView)?.gifOverlayHeight ?: 0
         outInsets.contentTopInsets = visibleTopY
         outInsets.visibleTopInsets = visibleTopY
         insetsUpdater.setInsets(outInsets, inputView.root)

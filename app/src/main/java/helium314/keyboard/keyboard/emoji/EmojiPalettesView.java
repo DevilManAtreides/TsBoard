@@ -225,6 +225,11 @@ public final class EmojiPalettesView extends LinearLayout
         setFitsSystemWindows(true);
     }
 
+    /** height of the GIF panel above the normal panel height, it overlaps the app instead of resizing it */
+    public int getGifOverlayHeight() {
+        return (mGifPanel != null && mGifPanel.getVisibility() == View.VISIBLE) ? mGifPanel.getExtraHeight() : 0;
+    }
+
     @Override
     protected void onMeasure(final int widthMeasureSpec, final int heightMeasureSpec) {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);

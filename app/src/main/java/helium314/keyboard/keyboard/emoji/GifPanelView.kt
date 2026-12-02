@@ -186,22 +186,25 @@ class GifPanelView(context: Context, private val basePanelHeight: Int, private v
         animator?.cancel()
         if (!value) pageLists.forEach { it.scrollToPosition(0) }
         if (!animate || !isAttachedToWindow) {
+            pager.animate().cancel()
+            pager.alpha = 1f
+            pager.translationY = 0f
             progress = if (value) 1f else 0f
             setLayoutExpanded(value)
             applyProgress()
             if (!value) helium314.keyboard.latin.common.BackgroundZoom.active = false
             return
         }
-        if (value) {
-            helium314.keyboard.latin.common.BackgroundZoom.active = true
-            setLayoutExpanded(true)
-        } else {
-            // collapse: give the space back to the app right away, the grid shrinks inside the smaller window
-            setLayoutExpanded(false)
-        }
+        // The expanded panel overlaps the app instead of resizing it (see KeyboardSwitcher.updateInsets), so the app behind
+        // the keyboard never has to relayout while this runs and the animation can run at full frame rate.
+        pager.animate().cancel()
+        pager.alpha = 1f
+        pager.translationY = 0f
+        helium314.keyboard.latin.common.BackgroundZoom.active = true
+        setLayoutExpanded(true) // keyboard window gets its big size first, the visible part is then animated inside it
         applyProgress()
         animator = ValueAnimator.ofFloat(progress, if (value) 1f else 0f).apply {
-            duration = 340
+            duration = 360
             interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
             addUpdateListener { progress = it.animatedValue as Float; applyProgress() }
             addListener(object : AnimatorListenerAdapter() {
@@ -209,6 +212,7 @@ class GifPanelView(context: Context, private val basePanelHeight: Int, private v
                 override fun onAnimationCancel(animation: Animator) { cancelled = true }
                 override fun onAnimationEnd(animation: Animator) {
                     if (cancelled || expanded) return
+                    setLayoutExpanded(false)
                     applyProgress()
                     helium314.keyboard.latin.common.BackgroundZoom.active = false
                 }
