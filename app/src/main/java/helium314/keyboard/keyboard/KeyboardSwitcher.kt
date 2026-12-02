@@ -387,10 +387,12 @@ class KeyboardSwitcher private constructor() {
 
     fun toggleGifPanel() { (visibleKeyboardView as? EmojiPalettesView)?.toggleGifPanel() }
 
-    /** slides the content of the keyboard frame (not its background) down by [px], used by the GIF panel expand animation */
+    /** slides the content of the keyboard frame down by [px] and cuts off its background above it, used by the GIF panel expand animation */
     fun setPanelContentShift(px: Float) {
         val frame = inputView?.keyboardFrame as? android.view.ViewGroup ?: return
         for (i in 0 until frame.childCount) frame.getChildAt(i).translationY = px
+        // the background of the frame is cut off at the same line, so background and keys grow / shrink together
+        frame.clipBounds = if (px >= 1f && frame.width > 0) android.graphics.Rect(0, px.toInt(), frame.width, frame.height) else null
     }
 
     fun sendLocalGif(gif: helium314.keyboard.keyboard.emoji.LocalGif) = helium314.keyboard.keyboard.emoji.GifFolders.send(latinIME, gif)
