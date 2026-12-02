@@ -27,6 +27,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import androidx.viewpager2.widget.ViewPager2
 import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.latin.common.ColorType
 import helium314.keyboard.latin.settings.Settings
@@ -46,9 +47,9 @@ class GifPanelView(context: Context, private val basePanelHeight: Int, private v
     private val tabRow = LinearLayout(context)
     private val scroll = HorizontalScrollView(context)
     private val toggle = TextView(context)
-    private val list = RecyclerView(context)
+    private val pager = ViewPager2(context)
+    private val pageLists = HashSet<RecyclerView>() // the grids of all pages, one page per tab
     private val status = TextView(context)
-    private val items = ArrayList<LocalGif>()
     private var tabs: List<GifFolders.Tab> = emptyList()
     private var selected = 0
     private var token = 0
@@ -88,41 +89,18 @@ class GifPanelView(context: Context, private val basePanelHeight: Int, private v
         addView(header, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, tabsHeight))
         updateToggle()
 
-        list.layoutManager = object : GridLayoutManager(context, COLUMNS) {
-            override fun canScrollVertically() = expanded
-        }
-        list.overScrollMode = OVER_SCROLL_NEVER
-        list.addOnItemTouchListener(SwipeListener())
-        list.adapter = object : RecyclerView.Adapter<Holder>() {
-            override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
-                val iv = ImageView(parent.context)
-                iv.scaleType = ImageView.ScaleType.CENTER_CROP
-                iv.background = GradientDrawable().apply { cornerRadius = 8 * density; setColor(0x33888888) }
-                iv.clipToOutline = true
-                iv.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
-                return Holder(iv)
+        pager.adapter = PageAdapter()
+        pager.offscreenPageLimit = 1 // neighbours are ready while swiping, like in Gboard
+        (pager.getChildAt(0) as? RecyclerView)?.overScrollMode = OVER_SCROLL_NEVER
+        pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+            override fun onPageSelected(position: Int) {
+                if (position == selected) return
+                selected = position
+                rebuildChips()
             }
-
-            override fun onBindViewHolder(holder: Holder, position: Int) {
-                val g = items[position]
-                val lp = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, itemHeight)
-                lp.setMargins((2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt())
-                holder.iv.layoutParams = lp
-                holder.iv.setImageDrawable(null)
-                holder.iv.tag = g.uri
-                holder.iv.setOnClickListener { onPick(g) }
-                loadThumb(g, holder.iv)
-            }
-
-            override fun getItemCount() = items.size
-
-            override fun onViewRecycled(holder: Holder) {
-                if (Build.VERSION.SDK_INT >= 28) (holder.iv.drawable as? AnimatedImageDrawable)?.stop()
-                holder.iv.setImageDrawable(null)
-            }
-        }
+        })
         val frame = FrameLayout(context)
-        frame.addView(list, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        frame.addView(pager, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         status.gravity = Gravity.CENTER
         status.textSize = 14f
         status.setPadding((24 * density).toInt(), 0, (24 * density).toInt(), 0)
@@ -133,6 +111,64 @@ class GifPanelView(context: Context, private val basePanelHeight: Int, private v
     }
 
     private class Holder(val iv: ImageView) : RecyclerView.ViewHolder(iv)
+    private class PageHolder(val rv: RecyclerView) : RecyclerView.ViewHolder(rv)
+
+    /** one page (grid of GIFs) per tab, the pager moves them with the finger and settles with the usual page animation */
+    private inner class PageAdapter : RecyclerView.Adapter<PageHolder>() {
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PageHolder {
+            val rv = RecyclerView(parent.context)
+            rv.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            rv.layoutManager = object : GridLayoutManager(context, COLUMNS) {
+                override fun canScrollVertically() = expanded
+            }
+            rv.overScrollMode = android.view.View.OVER_SCROLL_NEVER
+            rv.addOnItemTouchListener(SwipeListener())
+            rv.adapter = GifAdapter()
+            pageLists.add(rv)
+            return PageHolder(rv)
+        }
+
+        override fun onBindViewHolder(holder: PageHolder, position: Int) {
+            (holder.rv.adapter as GifAdapter).set(tabs.getOrNull(position)?.gifs ?: emptyList())
+            holder.rv.scrollToPosition(0)
+        }
+
+        override fun getItemCount() = tabs.size
+    }
+
+    private inner class GifAdapter : RecyclerView.Adapter<Holder>() {
+        private var items: List<LocalGif> = emptyList()
+
+        @SuppressLint("NotifyDataSetChanged")
+        fun set(gifs: List<LocalGif>) { items = gifs; notifyDataSetChanged() }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+            val iv = ImageView(parent.context)
+            iv.scaleType = ImageView.ScaleType.CENTER_CROP
+            iv.background = GradientDrawable().apply { cornerRadius = 8 * density; setColor(0x33888888) }
+            iv.clipToOutline = true
+            iv.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+            return Holder(iv)
+        }
+
+        override fun onBindViewHolder(holder: Holder, position: Int) {
+            val g = items[position]
+            val lp = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, itemHeight)
+            lp.setMargins((2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt())
+            holder.iv.layoutParams = lp
+            holder.iv.setImageDrawable(null)
+            holder.iv.tag = g.uri
+            holder.iv.setOnClickListener { onPick(g) }
+            loadThumb(g, holder.iv)
+        }
+
+        override fun getItemCount() = items.size
+
+        override fun onViewRecycled(holder: Holder) {
+            if (Build.VERSION.SDK_INT >= 28) (holder.iv.drawable as? AnimatedImageDrawable)?.stop()
+            holder.iv.setImageDrawable(null)
+        }
+    }
 
     private fun updateToggle() { toggle.text = if (expanded) "\u25BE" else "\u25B4" }
 
@@ -148,7 +184,7 @@ class GifPanelView(context: Context, private val basePanelHeight: Int, private v
         expanded = value
         updateToggle()
         animator?.cancel()
-        if (!value) list.scrollToPosition(0)
+        if (!value) pageLists.forEach { it.scrollToPosition(0) }
         if (!animate || !isAttachedToWindow) {
             progress = if (value) 1f else 0f
             setLayoutExpanded(value)
@@ -196,7 +232,7 @@ class GifPanelView(context: Context, private val basePanelHeight: Int, private v
     /** applies the current animation progress: item heights, visible part of the panel and the slide of the keyboard content */
     private fun applyProgress() {
         val h = itemHeight
-        for (i in 0 until list.childCount) {
+        for (list in pageLists) for (i in 0 until list.childCount) {
             val child = list.getChildAt(i)
             val clp = child.layoutParams
             if (clp != null && clp.height != h) {
@@ -213,7 +249,7 @@ class GifPanelView(context: Context, private val basePanelHeight: Int, private v
         (parent as? android.view.View)?.findViewById<android.view.View>(helium314.keyboard.latin.R.id.bottom_row_keyboard)?.translationY = -shift
     }
 
-    /** swipe up on the grid expands it, swipe down at the top collapses it again */
+    /** swipe up on the grid expands it, swipe down at the top collapses it again (horizontal swipes are left to the pager) */
     private inner class SwipeListener : RecyclerView.OnItemTouchListener {
         private var downX = 0f
         private var downY = 0f
@@ -225,11 +261,7 @@ class GifPanelView(context: Context, private val basePanelHeight: Int, private v
                 MotionEvent.ACTION_MOVE -> {
                     val dx = e.x - downX
                     val dy = e.y - downY
-                    if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * 1.5f) {
-                        // horizontal swipe: next / previous tab
-                        selectTab(selected + if (dx < 0) 1 else -1)
-                        return true
-                    }
+                    if (Math.abs(dy) < Math.abs(dx) * 1.5f) return false
                     if (!expanded && dy < -slop) { setExpanded(true); return true }
                     if (expanded && dy > slop && !rv.canScrollVertically(-1)) { setExpanded(false); return true }
                 }
@@ -293,8 +325,7 @@ class GifPanelView(context: Context, private val basePanelHeight: Int, private v
         collapseNow()
         val my = ++token
         GifFolders.cachedTabs?.let { applyTabs(it) } ?: run {
-            setItems(emptyList())
-            tabRow.removeAllViews()
+            setTabs(emptyList())
             showStatus(if (GifFolders.list(context).isEmpty()) NO_FOLDERS else "Looking for GIFs…", null)
         }
         gifPool.execute {
@@ -305,16 +336,11 @@ class GifPanelView(context: Context, private val basePanelHeight: Int, private v
 
     private fun selectTab(index: Int) {
         if (tabs.isEmpty() || index !in tabs.indices || index == selected) return
-        val dir = if (index > selected) 1 else -1
-        selected = index
-        val dist = width * 0.25f
-        list.animate().cancel()
-        list.animate().translationX(-dir * dist).alpha(0f).setDuration(90).withEndAction {
-            applyTabs(tabs)
-            list.translationX = dir * dist
-            list.animate().translationX(0f).alpha(1f).setDuration(160).setInterpolator(PathInterpolator(0.2f, 0f, 0f, 1f)).start()
-        }.start()
-        // chips update at once
+        // neighbours slide, far away tabs jump (sliding over many pages would take too long)
+        pager.setCurrentItem(index, Math.abs(index - selected) == 1)
+    }
+
+    private fun rebuildChips() {
         tabRow.removeAllViews()
         tabs.forEachIndexed { i, t -> tabRow.addView(tab(t.name, i == selected) { selectTab(i) }) }
         tabRow.post {
@@ -323,20 +349,28 @@ class GifPanelView(context: Context, private val basePanelHeight: Int, private v
         }
     }
 
-    private fun applyTabs(newTabs: List<GifFolders.Tab>) {
+    private fun signature(list: List<GifFolders.Tab>) = list.map { listOf(it.id, it.name, it.gifs.size, it.gifs.firstOrNull()?.uri) }
+
+    @SuppressLint("NotifyDataSetChanged")
+    private fun setTabs(newTabs: List<GifFolders.Tab>) {
+        val changed = signature(newTabs) != signature(tabs)
         tabs = newTabs
         if (selected >= tabs.size) selected = 0
-        tabRow.removeAllViews()
-        tabs.forEachIndexed { i, t -> tabRow.addView(tab(t.name, i == selected) { selectTab(i) }) }
+        if (changed) {
+            pager.adapter?.notifyDataSetChanged()
+            pager.setCurrentItem(selected, false)
+        }
+        rebuildChips()
+    }
+
+    private fun applyTabs(newTabs: List<GifFolders.Tab>) {
+        setTabs(newTabs)
         if (tabs.isEmpty()) {
-            setItems(emptyList())
             if (GifFolders.list(context).isEmpty()) showStatus(NO_FOLDERS) {
                 context.startActivity(Intent(context, helium314.keyboard.settings.SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             } else showStatus("No GIFs found in your folders", null)
             return
         }
-        val shown = tabs[selected].gifs
-        if (items.size != shown.size || items.firstOrNull()?.uri != shown.firstOrNull()?.uri) setItems(shown)
         status.visibility = GONE
     }
 
@@ -345,12 +379,6 @@ class GifPanelView(context: Context, private val basePanelHeight: Int, private v
         status.visibility = VISIBLE
         if (onTap == null) status.setOnClickListener(null) else status.setOnClickListener { onTap() }
         status.isClickable = onTap != null
-    }
-
-    private fun setItems(gifs: List<LocalGif>) {
-        items.clear(); items.addAll(gifs)
-        list.adapter?.notifyDataSetChanged()
-        list.scrollToPosition(0)
     }
 
     companion object {
