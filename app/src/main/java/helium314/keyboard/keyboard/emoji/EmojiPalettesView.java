@@ -411,7 +411,7 @@ public final class EmojiPalettesView extends LinearLayout
         mEmojiCategory.reloadRecents(); // in case recents changed from outside emoji keyboards
         setupSidePadding();
         initDictionaryFacilitator();
-        showGifPanel(sGifShown);
+        showGifPanel(false); // the emoji panel is always shown first, the GIF key opens the GIF panel
     }
 
     private void addRecentKey(Key key) {
