@@ -718,6 +718,7 @@ class KeyboardSwitcher private constructor() {
             val oldKeyboard = inputView.keyboardView.keyboard
             val newKeyboard = keyboardLayoutSet!!.getKeyboard(keyboardElement)
             inputView.keyboardView.setKeyboard(newKeyboard)
+            latinIME.warmUpSwipe() // swipe typing is set up for this layout before the first swipe
             inputView.root.setKeyboardTopPadding(newKeyboard.mTopPadding)
             inputView.keyboardView.setKeyPreviewPopupEnabled(currentSettingsValues.mKeyPreviewPopupOn)
             inputView.keyboardView.updateShortcutKey(richImm.isShortcutImeReady)

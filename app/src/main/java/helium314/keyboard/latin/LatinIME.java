@@ -531,9 +531,16 @@ public class LatinIME extends InputMethodService implements
         }
     }
 
+    /** prepares swipe typing in the background, so the first swipe already works */
+    public void warmUpSwipe() {
+        helium314.keyboard.latin.utils.swipe.SwipeGesture.INSTANCE.warmUp(
+                mKeyboardSwitcher.getKeyboard(), mDictionaryFacilitator.getMainLocale());
+    }
+
     // Note that this method is called from a non-UI thread.
     @Override
     public void onUpdateMainDictionaryAvailability(final boolean isMainDictionaryAvailable) {
+        if (isMainDictionaryAvailable) warmUpSwipe();
         final MainKeyboardView mainKeyboardView = mKeyboardSwitcher.getMainKeyboardView();
         if (mainKeyboardView != null) {
             mainKeyboardView.setMainDictionaryAvailability(isMainDictionaryAvailable);
@@ -772,6 +779,7 @@ public class LatinIME extends InputMethodService implements
         CodeEngine.INSTANCE.init(this);
         helium314.keyboard.latin.utils.neural.NeuralPredictor.INSTANCE.prepare(this);
         helium314.keyboard.latin.utils.swipe.SwipeGesture.INSTANCE.prepare(this);
+        warmUpSwipe();
         if (!restarting) CodeEngine.INSTANCE.reset();
         super.onStartInputView(editorInfo, restarting);
 

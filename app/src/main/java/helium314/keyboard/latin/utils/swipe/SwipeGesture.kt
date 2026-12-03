@@ -48,6 +48,9 @@ object SwipeGesture {
     @Volatile private var activeKey: String? = null
     @Volatile private var buildingKey: String? = null
     private var trieHandle = 0L
+    // layout / language to set up as soon as the model is loaded (see warmUp)
+    @Volatile private var pendingKeyboard: Keyboard? = null
+    @Volatile private var pendingLocale: Locale? = null
     // alphabetic form (e.g. "dont") -> word to show (e.g. "don't")
     @Volatile private var surfaces: Map<String, String> = emptyMap()
 
@@ -186,6 +189,11 @@ object SwipeGesture {
                 check(ensureFiles(context)) { "model files missing" }
                 val d = SwipeDecoder(model, null, 2, 100, TOP_K, true, "f", null, null, null)
                 synchronized(lock) { decoder = d }
+                val kb = pendingKeyboard
+                val loc = pendingLocale
+                pendingKeyboard = null
+                pendingLocale = null
+                if (kb != null && loc != null) startBuild(context, kb, loc)
             } catch (t: Throwable) {
                 Log.w(TAG, "could not load swipe model", t)
                 error = t.message ?: t.javaClass.simpleName
@@ -318,6 +326,31 @@ object SwipeGesture {
                 buildingKey = null
             }
         }.start()
+    }
+
+    private fun startBuild(context: Context, keyboard: Keyboard, locale: Locale) {
+        val layout = layoutOf(keyboard) ?: return
+        val key = layout.letters + "|" + locale
+        if (key == activeKey || buildingKey != null || error != null) return
+        buildingKey = key
+        buildMode(context, layout, locale, key)
+    }
+
+    /**
+     * Sets everything up in the background, before the first swipe: loads the model and builds the word list for the
+     * current layout and language. Without this the first swipes after the keyboard is installed or the layout changes
+     * are ignored while this happens. Safe to call often and from any thread.
+     */
+    fun warmUp(keyboard: Keyboard?, locale: Locale?) {
+        val context = appContext ?: return
+        if (keyboard == null || locale == null || !isUsable(context)) return
+        if (decoder == null) {
+            pendingKeyboard = keyboard
+            pendingLocale = locale
+            prepare(context)
+            return
+        }
+        startBuild(context, keyboard, locale)
     }
 
     // ---------- recognition ----------
