@@ -55,6 +55,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -70,7 +71,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -151,8 +156,16 @@ fun WelcomeWizard(
         -5f, 5f, infiniteRepeatable(tween(2200, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "bob"
     )
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(bgBottom)) {
-        KeyWave(time, logoFrac)
+    val taps = remember { mutableStateListOf<Tap>() }
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(bgBottom).pointerInput(Unit) {
+            detectTapGestures {
+                taps.add(Tap(it.x, it.y, time.floatValue))
+                while (taps.size > 6) taps.removeAt(0)
+            }
+        }
+    ) {
+        KeyWave(time, logoFrac, taps)
         val logoTop = maxHeight * logoFrac - logoSize / 2
         Image(
             painterResource(R.drawable.tsb_logo), null,
@@ -325,9 +338,22 @@ private fun OptionCard(icon: Painter, text: String, highlighted: Boolean, onClic
     }
 }
 
-/** Full-screen keycap grid. The logo emits a ripple of rgb glow that spreads to the screen edges. */
+private class Tap(val x: Float, val y: Float, val time: Float)
+
+/**
+ * Full-screen keycap grid. It slowly drifts, random keys "type" themselves, a light band sweeps across,
+ * the logo sends out an rgb ripple and every tap on the background sends out another one.
+ */
 @Composable
-private fun KeyWave(time: State<Float>, logoFrac: Float) {
+private fun KeyWave(time: State<Float>, logoFrac: Float, taps: List<Tap>) {
+    val paint = remember {
+        android.graphics.Paint().apply {
+            isAntiAlias = true
+            textAlign = android.graphics.Paint.Align.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+    }
+    val letters = "QWERTYUIOPASDFGHJKLZXCVBNM"
     Canvas(Modifier.fillMaxSize()) {
         val t = time.value
         val w = size.width
@@ -339,32 +365,61 @@ private fun KeyWave(time: State<Float>, logoFrac: Float) {
         val nx = (w / pitch / 2f).toInt() + 2
         val ny = (h / pitch / 2f).toInt() + 2
         val keySize = pitch * 0.84f
+        val driftX = (t * 12f) % pitch
+        val driftY = (t * 7f) % pitch
+        val bandPos = (t * 150f) % (w + h + 800f) - 400f
+        val recentTaps = taps.toList().filter { t - it.time in 0f..3.4f }
+        paint.textSize = pitch * 0.32f
         for (iy in -ny..ny) for (ix in -nx..nx) {
-            val cx = w / 2f + ix * pitch
-            val cy = h / 2f + iy * pitch
+            val cx = w / 2f + ix * pitch + driftX
+            val cy = h / 2f + iy * pitch + driftY
             if (cx < -pitch || cx > w + pitch || cy < -pitch || cy > h + pitch) continue
+            // logo ripple
             val d = hypot(cx - ox, cy - oy) / pitch
             var g = pulseGlow(t - 0.55f, d, 1f)
-            if (t >= 5f) {
-                val n = ((t - 5f) / 4.5f).toInt()
-                for (k in maxOf(0, n - 1)..n) g += pulseGlow(t - (5f + k * 4.5f), d, 0.55f)
+            if (t >= 4f) {
+                val n = ((t - 4f) / 3.2f).toInt()
+                for (k in maxOf(0, n - 1)..n) g += pulseGlow(t - (4f + k * 3.2f), d, 0.6f)
             }
-            g = (g + 0.05f * (1f + sin(t * 1.3f - d * 0.7f))).coerceIn(0f, 1f)
+            // tap ripples
+            for (tap in recentTaps) g += pulseGlow(t - tap.time, hypot(cx - tap.x, cy - tap.y) / pitch, 0.9f)
+            // random keys type themselves
+            val hash = ((ix * 73856093) xor (iy * 19349663)) and 0x7fffffff
+            val rate = 0.12f + (hash % 1000) / 1000f * 0.35f
+            val phase = ((hash / 1000) % 1000) / 1000f
+            val p = (t * rate + phase) % 1f
+            val spark = if (p < 0.1f) (1f - p / 0.1f).let { it * it } * 0.75f else 0f
+            val sparkHue = ((hash / 7) % 360).toFloat()
+            // diagonal light band
+            val bd = (cx * 0.6f + cy * 0.8f - bandPos) / (pitch * 2.6f)
+            val band = 0.38f * exp(-bd * bd)
+            val rippleG = g.coerceIn(0f, 1f)
             val hue = (d * 26f + t * 60f) % 360f
-            val glow = Color.hsv(hue, 0.75f, 1f)
-            val s = 1f + 0.08f * g
-            val ks = keySize * s
-            if (g > 0.15f) {
-                val gs = ks + pitch * 0.22f * g
+            val rippleColor = Color.hsv(hue, 0.75f, 1f)
+            val sparkColor = Color.hsv(sparkHue, 0.65f, 1f)
+            var fill = lerp(keyBase, Color(0xFF2E7BFF), band)
+            fill = lerp(fill, sparkColor, spark)
+            fill = lerp(fill, rippleColor, rippleG * 0.85f)
+            val glowAmount = maxOf(rippleG, spark)
+            // keys sink a little while lit
+            val ks = keySize * (1f - 0.07f * glowAmount)
+            if (glowAmount > 0.15f) {
+                val gs = ks + pitch * 0.24f * glowAmount
                 drawRoundRect(
-                    glow.copy(alpha = 0.25f * g),
+                    (if (rippleG >= spark) rippleColor else sparkColor).copy(alpha = 0.26f * glowAmount),
                     Offset(cx - gs / 2f, cy - gs / 2f), Size(gs, gs), CornerRadius(gs * 0.28f)
                 )
             }
-            drawRoundRect(
-                lerp(keyBase, glow, g * 0.85f),
-                Offset(cx - ks / 2f, cy - ks / 2f), Size(ks, ks), CornerRadius(ks * 0.22f)
-            )
+            drawRoundRect(fill, Offset(cx - ks / 2f, cy - ks / 2f), Size(ks, ks), CornerRadius(ks * 0.22f))
+            // key labels
+            val alpha = (0.16f + 0.84f * glowAmount + band * 0.3f).coerceIn(0f, 1f)
+            paint.color = Color.White.copy(alpha = alpha).toArgb()
+            drawIntoCanvas {
+                it.nativeCanvas.drawText(
+                    letters[(((ix * 7 + iy * 13) % 26) + 26) % 26].toString(),
+                    cx, cy + paint.textSize / 3f, paint
+                )
+            }
         }
         // keep the text readable
         drawRect(
