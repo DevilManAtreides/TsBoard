@@ -114,6 +114,10 @@
     <string name="auto_cap">Auto-capitalization</string>
     <!-- Description for option to enable auto capitalization of sentences -->
     <string name="auto_cap_summary">Capitalize the first word of each sentence</string>
+    <!-- Option to automatically insert the closing bracket or quote -->
+    <string name="auto_close_pairs">Auto-close brackets and quotes</string>
+    <!-- Description of the auto-close option -->
+    <string name="auto_close_pairs_summary">Typing ( [ { \" or \' also inserts the closing one</string>
     <!-- Option to edit personal dictionary.-->
     <string name="edit_personal_dictionary">Personal dictionary</string>
     <!-- Name of the main dictionary, as opposed to auxiliary dictionaries (medical/entertainment/sports...) -->

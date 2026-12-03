@@ -960,6 +960,20 @@ public final class InputLogic {
             }
         }
 
+        // typing a closing bracket / quote right before the same one just moves over it
+        if (sv.mAutoClosePairs && !mConnection.hasSelection() && isAutoCloseCloser(codePoint)) {
+            final CharSequence next = mConnection.getTextAfterCursor(1, 0);
+            if (next != null && next.length() > 0 && next.charAt(0) == codePoint) {
+                if (mWordComposer.isComposingWord()) commitTyped(sv, LastComposedWord.NOT_A_SEPARATOR);
+                final int pos = mConnection.getExpectedSelectionStart();
+                mConnection.setSelection(pos + 1, pos + 1);
+                inputTransaction.requireShiftUpdate(InputTransaction.SHIFT_UPDATE_NOW);
+                inputTransaction.setRequiresUpdateSuggestions();
+                return;
+            }
+        }
+        final int autoClose = getAutoCloseCodePoint(codePoint, sv);
+
         // don't treat separators as for handling URLs and similar
         //  otherwise it would work too, but whenever a separator is entered, the word is not selected
         //  until the next character is entered, and the word is added to history
@@ -990,6 +1004,44 @@ public final class InputLogic {
             }
             handleNonSeparatorEvent(event, sv, inputTransaction);
         }
+
+        if (autoClose != Constants.NOT_A_CODE) {
+            final int pos = mConnection.getExpectedSelectionStart();
+            mConnection.commitText(StringUtils.newSingleCodePointString(autoClose), 1);
+            mConnection.setSelection(pos, pos);
+            mSpaceState = SpaceState.NONE;
+        }
+    }
+
+    private static boolean isAutoCloseCloser(final int codePoint) {
+        return codePoint == ')' || codePoint == ']' || codePoint == '}' || codePoint == '"' || codePoint == '\'';
+    }
+
+    private static int autoCloseCounterpart(final int codePoint) {
+        switch (codePoint) {
+            case '(': return ')';
+            case '[': return ']';
+            case '{': return '}';
+            case '"': return '"';
+            case '\'': return '\'';
+            default: return Constants.NOT_A_CODE;
+        }
+    }
+
+    /** The closing code point to add automatically after [codePoint], or NOT_A_CODE. */
+    private int getAutoCloseCodePoint(final int codePoint, final SettingsValues sv) {
+        if (!sv.mAutoClosePairs || mConnection.hasSelection()) return Constants.NOT_A_CODE;
+        final int closing = autoCloseCounterpart(codePoint);
+        if (closing == Constants.NOT_A_CODE) return closing;
+        if (codePoint == '"' || codePoint == '\'') {
+            // quotes: not inside words (apostrophes) and not when closing an existing quote
+            if (mWordComposer.isComposingWord()) return Constants.NOT_A_CODE;
+            final int before = mConnection.getCodePointBeforeCursor();
+            if (before == codePoint || Character.isLetterOrDigit(before)) return Constants.NOT_A_CODE;
+            final CharSequence next = mConnection.getTextAfterCursor(1, 0);
+            if (next != null && next.length() > 0 && Character.isLetterOrDigit(next.charAt(0))) return Constants.NOT_A_CODE;
+        }
+        return closing;
     }
 
     /**
@@ -1270,6 +1322,17 @@ public final class InputLogic {
             resetEntireInputState(mConnection.getExpectedSelectionStart(),
                     mConnection.getExpectedSelectionEnd(), true /* clearSuggestionStrip */);
             // When we exit this if-clause, mWordComposer.isComposingWord() will return false.
+        }
+        if (!deleteWord && sv.mAutoClosePairs && !mWordComposer.isComposingWord() && !mConnection.hasSelection()) {
+            // deleting an opening bracket / quote directly followed by its auto-inserted closing one removes both
+            final int before = mConnection.getCodePointBeforeCursor();
+            final int closing = autoCloseCounterpart(before);
+            final CharSequence next = mConnection.getTextAfterCursor(1, 0);
+            if (closing != Constants.NOT_A_CODE && next != null && next.length() > 0 && next.charAt(0) == closing) {
+                final int pos = mConnection.getExpectedSelectionStart();
+                mConnection.setSelection(pos, pos + 1);
+                mConnection.commitText("", 1);
+            }
         }
         if (mWordComposer.isComposingWord()) {
             if (mWordComposer.isBatchMode()) {
