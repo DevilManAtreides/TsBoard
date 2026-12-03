@@ -637,6 +637,8 @@ language, hence "No language". -->
     <string name="setup_step3_action">Configure the keyboard</string>
     <!-- The label of the button that finishes the setup wizard. -->
     <string name="setup_finish_action">Finished</string>
+    <!-- Setup screen: skip the rest of the setup and leave -->
+    <string name="setup_skip_action">Skip and exit</string>
     <!-- Option to show setup wizard icon. Legacy setting only displayed for Android 9 and older. -->
     <string name="show_setup_wizard_icon">Show app icon</string>
     <!-- Description for the option to show setup wizard application icon of this IME in the launcher. -->
